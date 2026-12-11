@@ -1,5 +1,5 @@
 {
-  "version": "0.5.4",
+  "version": "0.5.5",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "แก้ปุ่ม 🔄 ค้างที่ 'กำลังเช็กและอัปเดต…' (ตัวช่วยในเครื่องรออ่านข้อมูลไม่จบ) และตั้งเวลาสูงสุด 90 วินาที"
+  "notes": "ใหม่: หน้าติดตั้งสำหรับเครื่องอื่น (ปุ่มดาวน์โหลด + ติดตั้งแบบอัปเดตอัตโนมัติ Mac/Windows) ลิงก์อยู่ในแท็บ ⚙️"
 }

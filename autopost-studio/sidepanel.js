@@ -518,6 +518,8 @@ $("setSave").addEventListener("click", async () => {
   msg($("setMsg"), "บันทึกแล้ว ✓", "ok");
 });
 
+$("copyInstall").addEventListener("click", (e) => copy("https://kengamp2555.github.io/affiliate/", e.target));
+
 // ---------- Start ----------
 load().then(() => {
   renderProducts();
