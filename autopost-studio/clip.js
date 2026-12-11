@@ -1,0 +1,565 @@
+// 🎬 Sales clip maker: product images + AI script + AI voice-over → vertical 9:16 video (canvas + MediaRecorder).
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const send = (msg) => chrome.runtime.sendMessage(msg);
+function msg(text, kind) { const el = $("msg"); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
+
+const FONT = '"Sukhumvit Set","Noto Sans Thai","Thonburi","Leelawadee UI",Tahoma,sans-serif';
+const THEMES = {
+  shopee: { a: "#ee4d2d", b: "#ff7337", box: "#ee4d2d", hook: "#ffe14d", hookText: "#1f1d2b", bg1: "#2a0f08", bg2: "#5a1d0f" },
+  pink:   { a: "#db2777", b: "#f472b6", box: "#db2777", hook: "#fff", hookText: "#9d174d", bg1: "#2b0a1c", bg2: "#5b1340" },
+  dark:   { a: "#d4a017", b: "#f5c84c", box: "#111", hook: "#f5c84c", hookText: "#111", bg1: "#050505", bg2: "#2a2410" },
+  fresh:  { a: "#16a34a", b: "#4ade80", box: "#15803d", hook: "#fef08a", hookText: "#14532d", bg1: "#052e16", bg2: "#14532d" }
+};
+
+let products = [];
+let P = null;              // current product
+let media = [];            // [{src, kind:"img"|"video", bmp|el, bg, on}]
+let S = { hook: "", scenes: [], cta: "กดตะกร้าเลย 🛒", caption: "" };
+let voiceCache = { key: "", buf: null };
+let musicBuf = null;
+let ac = null;
+let running = null;        // {stop()}
+let stopAll = false;
+const ids = (new URLSearchParams(location.search).get("ids") || "").split(",").filter(Boolean);
+
+const getAC = () => (ac ||= new AudioContext());
+
+// ---------- products ----------
+async function loadProducts() {
+  ({ products = [] } = await chrome.storage.local.get("products"));
+}
+async function patchProduct(id, patch) {
+  const { products: list = [] } = await chrome.storage.local.get("products");
+  const p = list.find(x => x.id === id);
+  if (!p) return;
+  Object.assign(p, patch);
+  await chrome.storage.local.set({ products: list });
+  products = list;
+  if (P?.id === id) Object.assign(P, patch);
+}
+function fillSelect() {
+  const order = ids.length ? [...ids.map(i => products.find(p => p.id === i)).filter(Boolean), ...products.filter(p => !ids.includes(p.id))] : products;
+  $("prod").innerHTML = order.map(p => `<option value="${p.id}">${ids.includes(p.id) ? "☑️ " : ""}${esc(p.title.slice(0, 80))}${p.price ? " — ฿" + esc(p.price) : ""}</option>`).join("")
+    || "<option value=''>ยังไม่มีสินค้าในคลัง</option>";
+  if (ids.length > 1) { $("queueInfo").hidden = false; $("queueInfo").textContent = `เลือกมา ${ids.length} สินค้า — กด ⚡ เพื่อทำคลิปให้ครบทุกตัว`; }
+}
+
+// ---------- media ----------
+const hiRes = (u) => u.replace(/_tn(?=$|[@?])/, "").replace(/@resize_[^?]*/, "");
+async function fetchBitmap(url) {
+  for (const u of [...new Set([hiRes(url), url])]) {
+    try {
+      const r = await fetch(u);
+      if (!r.ok) continue;
+      const b = await r.blob();
+      if (!/^image\//.test(b.type)) continue;
+      return await createImageBitmap(b);
+    } catch (e) { /* try next */ }
+  }
+  return null;
+}
+function makeBg(src, w, h) {
+  // Blurred, darkened cover of the image, prerendered once (blur per frame is too slow)
+  const c = new OffscreenCanvas(Math.round(w / 4), Math.round(h / 4));
+  const x = c.getContext("2d");
+  x.filter = "blur(10px) brightness(0.55) saturate(1.2)";
+  drawCover(x, src, -20, -20, c.width + 40, c.height + 40, 1, 0);
+  return c;
+}
+async function loadMedia(p) {
+  media = [];
+  renderImgs("กำลังโหลดรูป…");
+  const urls = (p.images || []).filter(u => /^https?:/.test(u)).slice(0, 10);
+  const bmps = await Promise.all(urls.map(fetchBitmap));
+  bmps.forEach((bmp, i) => { if (bmp) media.push({ src: urls[i], kind: "img", bmp, on: true }); });
+  // skip tiny thumbs when we have bigger ones
+  if (media.length > 1) media.forEach(m => { if (m.bmp.width < 200) m.on = false; });
+  if (!media.some(m => m.on)) media.forEach(m => m.on = true);
+  prepBgs();
+  renderImgs();
+}
+function prepBgs() {
+  const { W, H } = dims();
+  for (const m of media) if (m.kind === "img") m.bg = makeBg(m.bmp, W, H);
+}
+function renderImgs(note) {
+  $("imgs").innerHTML = media.map((m, i) => `<div class="im ${m.on ? "" : "off"}" data-i="${i}">${m.kind === "video"
+    ? `<video src="${m.src}" muted></video><span>🎞</span>` : `<img src="${esc(m.src)}">`}</div>`).join("")
+    || `<div class="muted small">${note || "ไม่มีรูป — กด 📥 ดึงรูปเพิ่ม หรือ ➕ เพิ่มรูปจากเครื่อง"}</div>`;
+  drawFrame(0.6);
+}
+$("imgs").addEventListener("click", (e) => {
+  const el = e.target.closest("[data-i]");
+  if (!el) return;
+  const m = media[+el.dataset.i];
+  m.on = !m.on;
+  if (!media.some(x => x.on)) m.on = true;
+  renderImgs();
+});
+$("addFiles").addEventListener("change", async (e) => {
+  for (const f of e.target.files) {
+    const src = URL.createObjectURL(f);
+    if (f.type.startsWith("video/")) {
+      const el = document.createElement("video");
+      el.src = src; el.muted = true; el.playsInline = true; el.loop = true;
+      await new Promise(r => { el.onloadeddata = r; el.onerror = r; });
+      if (el.videoWidth) media.unshift({ src, kind: "video", el, on: true });
+    } else {
+      try { const bmp = await createImageBitmap(f); const { W, H } = dims(); media.unshift({ src, kind: "img", bmp, on: true, bg: makeBg(bmp, W, H) }); } catch (err) {}
+    }
+  }
+  e.target.value = "";
+  renderImgs();
+});
+$("moreImgs").addEventListener("click", async () => {
+  if (!P) return;
+  if (!/^https?:/.test(P.url || "")) return msg("สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง", "err");
+  $("moreImgs").disabled = true;
+  msg("กำลังเปิดหน้าสินค้าเพื่อดึงรูป…");
+  const r = await send({ cmd: "grabUrl", url: P.url });
+  $("moreImgs").disabled = false;
+  if (r?.error || !r?.product?.images?.length) return msg(r?.error || "ไม่เจอรูปเพิ่มในหน้าสินค้า", "err");
+  const all = [...new Set([...(P.images || []), ...r.product.images])];
+  await patchProduct(P.id, { images: all, desc: P.desc || r.product.desc || "" });
+  const have = new Set(media.map(m => m.src));
+  const add = r.product.images.filter(u => !have.has(u));
+  const bmps = await Promise.all(add.map(fetchBitmap));
+  const { W, H } = dims();
+  bmps.forEach((bmp, i) => { if (bmp) media.push({ src: add[i], kind: "img", bmp, on: true, bg: makeBg(bmp, W, H) }); });
+  renderImgs();
+  msg(`ได้รูปเพิ่ม ${bmps.filter(Boolean).length} รูป`, "ok");
+});
+
+// ---------- script editor ----------
+function renderScript() {
+  $("hook").value = S.hook;
+  $("cta").value = S.cta;
+  $("caption").value = S.caption;
+  $("scenes").innerHTML = S.scenes.map((s, i) => `<div class="scene" data-i="${i}">
+    <div class="n">${i + 1}</div>
+    <div class="f"><input data-k="text" value="${esc(s.text)}" placeholder="ข้อความขึ้นจอ (สั้นๆ)">
+      <textarea data-k="say" placeholder="บทพากย์">${esc(s.say)}</textarea></div>
+    <button class="sm ghost" data-del title="ลบฉาก">✕</button></div>`).join("");
+  drawFrame(0.6);
+}
+$("scenes").addEventListener("input", (e) => {
+  const k = e.target.dataset.k, i = +e.target.closest("[data-i]").dataset.i;
+  if (k) S.scenes[i][k] = e.target.value;
+  drawFrame(0.6);
+});
+$("scenes").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-del]")) return;
+  S.scenes.splice(+e.target.closest("[data-i]").dataset.i, 1);
+  renderScript();
+});
+$("addScene").addEventListener("click", () => { S.scenes.push({ text: "", say: "" }); renderScript(); });
+for (const k of ["hook", "cta", "caption"]) $(k).addEventListener("input", () => { S[k] = $(k).value; drawFrame(0.6); });
+
+async function aiScript() {
+  const r = await writeClipScript(P, { tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
+  if (r.error) return r;
+  S = r.script;
+  renderScript();
+  await patchProduct(P.id, { clipScript: S });
+  return r;
+}
+$("aiScript").addEventListener("click", async () => {
+  if (!P) return;
+  $("aiScript").disabled = true; msg("AI กำลังเขียนสคริปต์…");
+  const r = await aiScript();
+  $("aiScript").disabled = false;
+  r.error ? msg(r.error, "err") : msg("ได้สคริปต์แล้ว แก้ไขได้ตามใจ แล้วกด ▶️ ดูตัวอย่าง", "ok");
+});
+$("tplScript").addEventListener("click", () => { if (P) { S = templateClipScript(P); renderScript(); } });
+
+// ---------- voice + music ----------
+$("voice").innerHTML = Object.entries(TTS_VOICES).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join("");
+$("music").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try { musicBuf = await getAC().decodeAudioData(await f.arrayBuffer()); $("musicName").textContent = "🎵 " + f.name; }
+  catch (err) { musicBuf = null; $("musicName").textContent = "เปิดไฟล์เพลงนี้ไม่ได้"; }
+});
+const sayText = () => S.scenes.map(s => s.say.trim()).filter(Boolean).join(" … ");
+async function getVoice() {
+  if (!$("voiceOn").checked) return { buf: null };
+  const text = sayText();
+  if (!text) return { buf: null };
+  const key = [text, $("voice").value, $("vstyle").value].join("|");
+  if (voiceCache.key === key) return { buf: voiceCache.buf };
+  const r = await geminiTTS(text, $("voice").value, $("vstyle").value);
+  if (r.error) return r;
+  const a = getAC();
+  const buf = a.createBuffer(1, r.pcm.length, r.rate);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < r.pcm.length; i++) ch[i] = r.pcm[i] / 32768;
+  voiceCache = { key, buf };
+  return { buf };
+}
+
+// ---------- timeline ----------
+const glen = (s) => [...String(s || "")].length;
+const END = 2.6;
+function timeline(voiceDur) {
+  const sc = S.scenes.length ? S.scenes : [{ text: P?.title?.slice(0, 26) || "", say: "" }];
+  let durs;
+  if (voiceDur) {
+    const lens = sc.map(s => Math.max(glen(s.say), 6));
+    const tot = lens.reduce((a, b) => a + b, 0);
+    durs = lens.map(l => Math.max(1.6, voiceDur * l / tot));
+    const scale = (voiceDur + 0.4) / durs.reduce((a, b) => a + b, 0);
+    durs = durs.map(d => d * Math.max(scale, 1));
+  } else {
+    durs = sc.map(s => Math.min(4, Math.max(2.3, 1.6 + glen(s.text) * 0.06)));
+  }
+  const out = [];
+  let t = 0;
+  sc.forEach((s, i) => { out.push({ ...s, i, t0: t, t1: t + durs[i] }); t += durs[i]; });
+  out.push({ end: true, i: sc.length, t0: t, t1: t + END });
+  return { scenes: out, total: t + END };
+}
+
+// ---------- drawing ----------
+const cv = $("cv");
+const cx = cv.getContext("2d");
+function dims() { const W = +$("res").value || 720; return { W, H: Math.round(W * 16 / 9) }; }
+function setSize() {
+  const { W, H } = dims();
+  if (cv.width !== W) { cv.width = W; cv.height = H; prepBgs(); }
+}
+$("res").addEventListener("change", () => { setSize(); drawFrame(0.6); });
+for (const id of ["theme", "showPrice", "showSold"]) $(id).addEventListener("change", () => drawFrame(0.6));
+
+function srcSize(src) { return src.videoWidth ? [src.videoWidth, src.videoHeight] : [src.width, src.height]; }
+function drawCover(x, src, dx, dy, dw, dh, scale, pan) {
+  const [sw, sh] = srcSize(src);
+  if (!sw) return;
+  const r = Math.max(dw / sw, dh / sh) * scale;
+  const w = sw * r, h = sh * r;
+  x.drawImage(src, dx + (dw - w) / 2 + pan * (w - dw) / 2, dy + (dh - h) / 2, w, h);
+}
+const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("th", { granularity: "word" }) : null;
+function wrap(x, text, maxW) {
+  const words = segmenter ? [...segmenter.segment(text)].map(s => s.segment) : text.split(/(\s+)/);
+  const lines = [];
+  let line = "";
+  for (const w of words) {
+    if (x.measureText(line + w).width <= maxW || !line) {
+      if (x.measureText(line + w).width > maxW) { // single long segment: split by characters
+        for (const ch of w) { if (x.measureText(line + ch).width > maxW && line) { lines.push(line); line = ""; } line += ch; }
+      } else line += w;
+    } else { lines.push(line.trim()); line = w.trimStart(); }
+  }
+  if (line.trim()) lines.push(line.trim());
+  return lines;
+}
+// Text block with background box; returns height used
+function textBox(x, text, cxp, y, maxW, size, fg, bg, scale = 1, maxLines = 3) {
+  if (!text) return 0;
+  x.save();
+  x.font = `800 ${size}px ${FONT}`;
+  let lines = wrap(x, text, maxW - size);
+  if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] += "…"; }
+  const lh = size * 1.3, pad = size * 0.45;
+  const w = Math.min(maxW, Math.max(...lines.map(l => x.measureText(l).width)) + pad * 2);
+  const h = lines.length * lh + pad * 1.4;
+  x.translate(cxp, y + h / 2);
+  x.scale(scale, scale);
+  x.fillStyle = bg;
+  x.shadowColor = "#0006"; x.shadowBlur = size * 0.4; x.shadowOffsetY = size * 0.1;
+  x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, size * 0.45); x.fill();
+  x.shadowColor = "transparent";
+  x.fillStyle = fg; x.textAlign = "center"; x.textBaseline = "middle";
+  lines.forEach((l, i) => x.fillText(l, 0, -h / 2 + pad * 0.7 + lh * (i + 0.5)));
+  x.restore();
+  return h;
+}
+const ease = (k) => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+const pop = (lt) => lt < 0.25 ? 0.6 + 0.4 * ease(lt / 0.25) + Math.sin(lt / 0.25 * Math.PI) * 0.08 : 1;
+const fmtSold = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + " ล้าน" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + " พัน" : String(n);
+
+let TL = null;
+function activeMedia() { return media.filter(m => m.on); }
+function mediaFor(i) { const a = activeMedia(); return a.length ? a[i % a.length] : null; }
+function mediaSrc(m) { return m.kind === "video" ? m.el : m.bmp; }
+
+function drawFrame(t) {
+  setSize();
+  const { W, H } = dims();
+  const u = W / 720;
+  const th = THEMES[$("theme").value] || THEMES.shopee;
+  TL ||= timeline(0);
+  if (!running) TL = timeline(voiceCache.buf && voiceCache.key.startsWith(sayText() + "|") ? voiceCache.buf.duration : 0);
+  const sc = TL.scenes.find(s => t >= s.t0 && t < s.t1) || TL.scenes[TL.scenes.length - 1];
+  const lt = t - sc.t0, dur = sc.t1 - sc.t0, k = lt / dur;
+  const m = mediaFor(sc.end ? 0 : sc.i);
+  const prev = sc.i > 0 && !sc.end ? mediaFor(sc.i - 1) : null;
+
+  // background
+  const g = cx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, th.bg1); g.addColorStop(1, th.bg2);
+  cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  if (m?.bg) { cx.globalAlpha = 0.9; cx.drawImage(m.bg, 0, 0, W, H); cx.globalAlpha = 1; }
+
+  // segmented progress bar
+  const n = TL.scenes.length;
+  for (let i = 0; i < n; i++) {
+    const s = TL.scenes[i], x0 = 24 * u + i * (W - 48 * u) / n, w = (W - 48 * u) / n - 6 * u;
+    cx.fillStyle = "#ffffff44"; cx.fillRect(x0, 22 * u, w, 6 * u);
+    const f = t >= s.t1 ? 1 : t <= s.t0 ? 0 : (t - s.t0) / (s.t1 - s.t0);
+    cx.fillStyle = "#fff"; cx.fillRect(x0, 22 * u, w * f, 6 * u);
+  }
+
+  if (sc.end) return drawEnd(t, lt, m, th, W, H, u);
+
+  // main media frame with Ken Burns + crossfade/slide from previous scene
+  const fx = 36 * u, fy = 250 * u, fw = W - 72 * u, fh = fw;
+  const drawMedia = (mm, scale, pan, alpha, dx) => {
+    if (!mm) return;
+    cx.save();
+    cx.globalAlpha = alpha;
+    cx.beginPath(); cx.roundRect(fx + dx, fy, fw, fh, 28 * u); cx.clip();
+    cx.fillStyle = "#fff"; cx.fillRect(fx + dx, fy, fw, fh);
+    drawCover(cx, mediaSrc(mm), fx + dx, fy, fw, fh, scale, pan);
+    cx.restore();
+  };
+  cx.save(); cx.shadowColor = "#0008"; cx.shadowBlur = 40 * u; cx.fillStyle = "#0000";
+  cx.beginPath(); cx.roundRect(fx, fy, fw, fh, 28 * u); cx.fillStyle = "#fff"; cx.fill(); cx.restore();
+  const dir = sc.i % 2 ? -1 : 1;
+  const tr = Math.min(1, lt / 0.35);
+  if (prev && tr < 1) drawMedia(prev, 1.1, -dir * 0.4, 1, 0);
+  drawMedia(m, 1 + 0.1 * ease(k), dir * 0.4 * (k - 0.5), prev ? ease(tr) : 1, prev ? (1 - ease(tr)) * fw * 0.25 : 0);
+
+  // hook (first scene) / site chip (others)
+  if (sc.i === 0 && S.hook) {
+    const hk = pop(lt);
+    textBox(cx, S.hook, W / 2, 70 * u, W - 60 * u, 54 * u, th.hookText, th.hook, hk, 2);
+  } else {
+    const label = "🛒 " + (P?.site || "Shopee");
+    cx.font = `700 ${28 * u}px ${FONT}`;
+    const lw = cx.measureText(label).width + 36 * u;
+    cx.fillStyle = th.a; cx.beginPath(); cx.roundRect((W - lw) / 2, 120 * u, lw, 52 * u, 26 * u); cx.fill();
+    cx.fillStyle = "#fff"; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(label, W / 2, 146 * u);
+  }
+
+  // price sticker
+  if ($("showPrice").checked && P?.price) {
+    cx.save();
+    cx.translate(W - 130 * u, fy + fh - 90 * u);
+    cx.rotate(-0.2 + Math.sin(t * 4) * 0.05);
+    const s = 1 + Math.sin(t * 6) * 0.03;
+    cx.scale(s, s);
+    cx.fillStyle = "#ffe14d"; cx.strokeStyle = th.a; cx.lineWidth = 8 * u;
+    cx.beginPath(); cx.arc(0, 0, 96 * u, 0, Math.PI * 2); cx.fill(); cx.stroke();
+    cx.fillStyle = th.a; cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.font = `700 ${26 * u}px ${FONT}`; cx.fillText("ราคาเพียง", 0, -34 * u);
+    const pr = "฿" + P.price;
+    cx.font = `900 ${Math.min(58, 300 / glen(pr)) * u}px ${FONT}`; cx.fillText(pr, 0, 16 * u);
+    cx.restore();
+  }
+  // sold chip
+  if ($("showSold").checked && P?.sold) {
+    const label = `🔥 ขายแล้ว ${fmtSold(P.sold)}+ ชิ้น`;
+    cx.font = `700 ${28 * u}px ${FONT}`;
+    const lw = cx.measureText(label).width + 32 * u;
+    cx.fillStyle = "#000b"; cx.beginPath(); cx.roundRect(fx + 18 * u, fy + 18 * u, lw, 52 * u, 14 * u); cx.fill();
+    cx.fillStyle = "#fff"; cx.textAlign = "left"; cx.textBaseline = "middle"; cx.fillText(label, fx + 34 * u, fy + 44 * u);
+  }
+  // on-screen text
+  textBox(cx, sc.text, W / 2, fy + fh + 50 * u, W - 60 * u, 60 * u, "#fff", th.box, pop(lt), 3);
+}
+function drawEnd(t, lt, m, th, W, H, u) {
+  const sz = 440 * u, x0 = (W - sz) / 2, y0 = 230 * u;
+  if (m) {
+    cx.save(); cx.shadowColor = "#0008"; cx.shadowBlur = 40 * u;
+    cx.beginPath(); cx.roundRect(x0, y0, sz, sz, 28 * u); cx.fillStyle = "#fff"; cx.fill(); cx.restore();
+    cx.save(); cx.beginPath(); cx.roundRect(x0, y0, sz, sz, 28 * u); cx.clip();
+    drawCover(cx, mediaSrc(m), x0, y0, sz, sz, 1 + 0.05 * Math.min(1, lt / END), 0); cx.restore();
+  }
+  const name = (P?.title || "").replace(/[\[【(（][^\]】)）]*[\]】)）]/g, " ").replace(/\s+/g, " ").trim();
+  textBox(cx, name, W / 2, y0 + sz + 30 * u, W - 80 * u, 34 * u, "#fff", "#0007", 1, 2);
+  if ($("showPrice").checked && P?.price) {
+    cx.font = `900 ${84 * u}px ${FONT}`; cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.lineWidth = 10 * u; cx.strokeStyle = th.a; cx.strokeText("฿" + P.price, W / 2, 900 * u);
+    cx.fillStyle = "#ffe14d"; cx.fillText("฿" + P.price, W / 2, 900 * u);
+  }
+  const pulse = 1 + Math.sin(lt * 7) * 0.05;
+  textBox(cx, S.cta || "กดตะกร้าเลย 🛒", W / 2, 990 * u, W - 120 * u, 66 * u, "#fff", th.a, pop(lt) * pulse, 1);
+  const bounce = Math.abs(Math.sin(lt * 5)) * 24 * u;
+  cx.font = `700 ${34 * u}px ${FONT}`; cx.fillStyle = "#fff"; cx.textAlign = "center";
+  cx.fillText("ลิงก์อยู่ในตะกร้า / ใต้คลิป", W / 2, 1150 * u);
+  cx.font = `${64 * u}px ${FONT}`; cx.fillText("👇", W / 2, 1220 * u + bounce);
+}
+
+// ---------- play / record ----------
+function pickMime() {
+  const types = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+}
+// Plays the clip on the canvas (and speakers); with record=true returns the recorded Blob.
+async function play(record) {
+  if (!P) throw new Error("เลือกสินค้าก่อน");
+  if (!activeMedia().length) throw new Error("ไม่มีรูปในคลิป — กด 📥 ดึงรูปเพิ่ม หรือ ➕ เพิ่มรูปจากเครื่อง");
+  msg($("voiceOn").checked ? "กำลังสร้างเสียงพากย์…" : "");
+  const v = await getVoice();
+  if (v.error) { msg(v.error + " — ทำคลิปแบบไม่มีเสียงพากย์แทน", "err"); }
+  const a = getAC();
+  await a.resume();
+  TL = timeline(v.buf ? v.buf.duration : 0);
+  setSize();
+
+  const dest = a.createMediaStreamDestination();
+  const out = record ? dest : a.destination;
+  const t0 = a.currentTime + 0.15;
+  const srcs = [];
+  if (v.buf) {
+    const s = a.createBufferSource(); s.buffer = v.buf;
+    s.connect(out); if (record) s.connect(a.destination);
+    s.start(t0 + 0.2); srcs.push(s);
+  }
+  if (musicBuf) {
+    const s = a.createBufferSource(); s.buffer = musicBuf; s.loop = true;
+    const gn = a.createGain(); const vol = v.buf ? 0.13 : 0.4;
+    gn.gain.setValueAtTime(vol, t0); gn.gain.setValueAtTime(vol, t0 + TL.total - 1.2); gn.gain.linearRampToValueAtTime(0, t0 + TL.total);
+    s.connect(gn); gn.connect(out); if (record) gn.connect(a.destination);
+    s.start(t0); srcs.push(s);
+  }
+
+  let rec = null, chunks = [], mime = pickMime();
+  if (record) {
+    const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const { W } = dims();
+    rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: W >= 1080 ? 10e6 : 6e6, audioBitsPerSecond: 160e3 });
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    rec.start(250);
+  }
+  running = { stopped: false };
+  let curVid = null;
+  await new Promise((resolve) => {
+    running.stop = () => { running.stopped = true; resolve(); };
+    const tick = () => {
+      if (running.stopped) return;
+      const t = a.currentTime - t0;
+      if (t >= TL.total) return resolve();
+      // keep local video clips playing in their scene
+      const sc = TL.scenes.find(s => t >= s.t0 && t < s.t1);
+      const m = sc && mediaFor(sc.end ? 0 : sc.i);
+      if (m?.kind === "video" && curVid !== m.el) { curVid?.pause(); curVid = m.el; m.el.currentTime = 0; m.el.play().catch(() => {}); }
+      drawFrame(Math.max(0, t));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  curVid?.pause();
+  srcs.forEach(s => { try { s.stop(); } catch (e) {} });
+  const stopped = running.stopped;
+  running = null;
+  if (!rec) return null;
+  await new Promise(r => { rec.onstop = r; rec.stop(); });
+  if (stopped) return null;
+  return new Blob(chunks, { type: (mime || "video/webm").split(";")[0] });
+}
+
+const safeName = (s) => (s || "clip").replace(/[\\/:*?"<>|#\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+let lastUrl = null;
+// Thai names fail on some systems ("Invalid filename") → fall back to an ASCII name
+async function saveFile(url, filename, ascii) {
+  try { await chrome.downloads.download({ url, filename }); return filename; }
+  catch (e) { await chrome.downloads.download({ url, filename: ascii }); return ascii; }
+}
+async function showResult(blob, autoSave) {
+  if (lastUrl) URL.revokeObjectURL(lastUrl);
+  lastUrl = URL.createObjectURL(blob);
+  const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+  const stamp = new Date().toLocaleString("sv-SE").replace(/[: ]/g, "-").slice(0, 16);
+  let filename = `AutoPostClips/${safeName(P.title)}-${stamp}.${ext}`;
+  const ascii = `AutoPostClips/clip-${P.id}-${stamp}.${ext}`;
+  $("out").hidden = false;
+  $("vid").src = lastUrl;
+  $("dl").href = lastUrl;
+  $("dl").download = filename.split("/")[1];
+  $("dl").onclick = (e) => { e.preventDefault(); saveFile(lastUrl, filename, ascii).catch(err => msg("บันทึกไม่ได้: " + err.message, "err")); };
+  $("dl").textContent = `⬇️ บันทึกคลิป (.${ext}, ${(blob.size / 1e6).toFixed(1)} MB)`;
+  const ups = [["TikTok", "https://www.tiktok.com/tiktokstudio/upload"], ["Reels", "https://www.facebook.com/reels/create"], ["Shopee Video", "https://seller.shopee.co.th/creator-center/video-upload"], ["YouTube", "https://studio.youtube.com/"]];
+  $("uploads").innerHTML = ups.map(([n, u]) => `<a class="sm btnlike" target="_blank" href="${u}">↗️ ${n}</a>`).join("");
+  if (autoSave) filename = await saveFile(lastUrl, filename, ascii);
+  await patchProduct(P.id, { clip: { at: Date.now(), file: filename, caption: S.caption }, clipScript: S });
+  return filename;
+}
+$("copyCap").addEventListener("click", async () => {
+  const link = P?.link ? "\n🛒 " + P.link : "";
+  await navigator.clipboard.writeText((S.caption || "") + link);
+  $("copyCap").textContent = "✓ คัดลอกแล้ว"; setTimeout(() => ($("copyCap").textContent = "📋 คัดลอกแคปชัน"), 1500);
+});
+
+function lock(on) {
+  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs"]) $(id).disabled = on;
+  $("stop").hidden = !on;
+  chrome.storage.session.set({ busyUntil: on ? Date.now() + 30 * 60e3 : 0 }).catch(() => {});
+}
+$("stop").addEventListener("click", () => { stopAll = true; running?.stop(); });
+$("preview").addEventListener("click", async () => {
+  lock(true);
+  try { await play(false); if (!$("msg").className.includes("err")) msg(""); } catch (e) { msg(e.message, "err"); }
+  lock(false); drawFrame(0.6);
+});
+$("make").addEventListener("click", async () => {
+  lock(true);
+  try {
+    if (!S.scenes.length) { S = templateClipScript(P); renderScript(); }
+    msg("🎬 กำลังอัดคลิป… เปิดแท็บนี้ค้างไว้");
+    const blob = await play(true);
+    const err = $("msg").className.includes("err");
+    if (blob) { await showResult(blob, false); if (!err) msg("✅ คลิปเสร็จแล้ว กด ⬇️ บันทึกคลิป", "ok"); }
+    else msg("หยุดแล้ว");
+  } catch (e) { msg(e.message, "err"); }
+  lock(false); drawFrame(0.6);
+});
+
+// ⚡ Full auto: (for every selected product) AI script → voice → record → save to Downloads/AutoPostClips
+$("auto").addEventListener("click", async () => {
+  stopAll = false;
+  lock(true);
+  const list = ids.length ? ids : [P?.id].filter(Boolean);
+  const done = [], notes = [];
+  for (let n = 0; n < list.length && !stopAll; n++) {
+    if (P?.id !== list[n]) await selectProduct(list[n]);
+    if (!P) continue;
+    const tag = list.length > 1 ? `(${n + 1}/${list.length}) ` : "";
+    msg(tag + "AI กำลังเขียนสคริปต์: " + P.title.slice(0, 40));
+    const r = await aiScript();
+    if (r.error) { S = templateClipScript(P); renderScript(); notes.push(P.title.slice(0, 30) + ": ใช้แม่แบบแทน AI (" + r.error + ")"); }
+    if (stopAll) break;
+    msg(tag + "กำลังทำเสียงพากย์และอัดคลิป… เปิดแท็บนี้ค้างไว้");
+    try {
+      const blob = await play(true);
+      if (!blob) break;
+      done.push(await showResult(blob, true));
+    } catch (e) { notes.push(P.title.slice(0, 30) + ": " + e.message); }
+    if (n < list.length - 1) await wait(3000);
+  }
+  lock(false);
+  msg(`✅ ทำคลิปเสร็จ ${done.length} คลิป บันทึกไว้ที่ Downloads/AutoPostClips` + (notes.length ? "\n⚠️ " + notes.join("\n⚠️ ") : ""), done.length ? "ok" : "err");
+});
+
+async function selectProduct(id) {
+  P = products.find(p => p.id === id) || null;
+  $("prod").value = id;
+  voiceCache = { key: "", buf: null };
+  $("out").hidden = true;
+  S = P?.clipScript ? structuredClone(P.clipScript) : P ? templateClipScript(P) : { hook: "", scenes: [], cta: "", caption: "" };
+  renderScript();
+  if (P) await loadMedia(P);
+}
+$("prod").addEventListener("change", () => selectProduct($("prod").value));
+
+(async function init() {
+  await loadProducts();
+  fillSelect();
+  const { currentId } = await chrome.storage.local.get("currentId");
+  const first = ids[0] || (products.some(p => p.id === currentId) ? currentId : products[0]?.id);
+  if (first) await selectProduct(first);
+  else msg("ยังไม่มีสินค้าในคลัง — เพิ่มสินค้าจากแผง AutoPost Studio ก่อน", "err");
+})();

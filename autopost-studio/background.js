@@ -108,6 +108,30 @@ async function grabActiveTab() {
   }
 }
 
+// Open a product page in a background tab, read it (more images / description), close it
+async function grabUrl(url) {
+  if (!/^https?:/.test(url || "")) return { error: "ไม่มีลิงก์หน้าสินค้า" };
+  const tab = await chrome.tabs.create({ url, active: false });
+  try {
+    await new Promise((resolve) => {
+      const done = (id, info) => { if (id === tab.id && info.status === "complete") { chrome.tabs.onUpdated.removeListener(done); resolve(); } };
+      chrome.tabs.onUpdated.addListener(done);
+      setTimeout(resolve, 20000);
+    });
+    let best = null;
+    for (let i = 0; i < 4; i++) {           // the page renders late: read a few times, keep the richest
+      await new Promise(r => setTimeout(r, 2500));
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: grabProductInPage }).catch(() => [{}]);
+      const p = res?.result;
+      if (p?.ok && (!best || p.images.length > best.images.length)) best = p;
+      if (best?.images.length >= 5) break;
+    }
+    return best ? { product: best } : { error: "อ่านหน้าสินค้าไม่ได้ (Shopee อาจให้ล็อกอินหรือยืนยันตัวตน) ลองเปิดหน้าสินค้าเองแล้วกด ➕ ในแผง" };
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
 // ---------- Scan a listing page for many products (hot products) ----------
 async function scanActiveTab(scrolls) {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -197,6 +221,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     switch (msg.cmd) {
       case "grab": return grabActiveTab();
+      case "grabUrl": return grabUrl(msg.url);
+      case "openClip": return chrome.tabs.create({ url: "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "") }).then(() => ({ ok: true }));
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
       case "affSearch": return affSearch(msg.keyword, msg.pages, msg.getLinks);

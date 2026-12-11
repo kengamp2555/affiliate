@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>🎬 ทำคลิปขาย — AutoPost Studio</title>
+<link rel="icon" href="icon48.png">
+<link rel="stylesheet" href="sidepanel.css">
+<link rel="stylesheet" href="clip.css">
+</head>
+<body>
+<header>
+  <img src="icon48.png" alt="">
+  <div class="brand"><b>🎬 ทำคลิปขายอัตโนมัติ</b><span>สคริปต์ AI • เสียงพากย์ AI • คลิปแนวตั้ง 9:16 สำหรับ TikTok / Reels / Shopee Video / Shorts</span></div>
+</header>
+
+<div class="wrap">
+  <div class="side">
+    <div class="card">
+      <label>สินค้า</label>
+      <select id="prod"></select>
+      <div id="queueInfo" class="muted small" hidden></div>
+    </div>
+
+    <div class="card">
+      <div class="row between"><b>🖼 รูปในคลิป</b><span class="muted small">คลิกรูปเพื่อเอาออก/ใส่กลับ</span></div>
+      <div id="imgs" class="imgs"></div>
+      <div class="row">
+        <button id="moreImgs" class="sm" title="เปิดหน้าสินค้าแล้วดึงรูปทั้งหมด">📥 ดึงรูปเพิ่มจากหน้าสินค้า</button>
+        <label class="sm btnlike">➕ รูป/วิดีโอจากเครื่อง<input type="file" id="addFiles" accept="image/*,video/*" multiple hidden></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <b>📝 สคริปต์</b>
+      <div class="row">
+        <div class="grow"><label>โทน</label>
+          <select id="tone"><option value="fun">สนุก เป็นกันเอง</option><option value="review">รีวิวใช้จริง</option><option value="urgent">โปรด่วน</option><option value="pro">ข้อมูลแน่น</option></select></div>
+        <div><label>ความยาว</label>
+          <select id="secs"><option value="15">15 วิ</option><option value="25" selected>25 วิ</option><option value="40">40 วิ</option></select></div>
+      </div>
+      <input id="extra" placeholder="หมายเหตุให้ AI เช่น มีโค้ดลด 50.- / เน้นแม่บ้าน">
+      <div class="row">
+        <button id="aiScript" class="btn grow">✨ ให้ AI เขียนสคริปต์</button>
+        <button id="tplScript" class="ghost" title="ไม่ใช้ AI">📝 แม่แบบ</button>
+      </div>
+      <label>ข้อความเปิดคลิป (hook)</label>
+      <input id="hook">
+      <div id="scenes"></div>
+      <button id="addScene" class="sm ghost">➕ เพิ่มฉาก</button>
+      <label>ปุ่มท้ายคลิป</label>
+      <input id="cta" value="กดตะกร้าเลย 🛒">
+      <label>แคปชันโพสต์คลิป</label>
+      <textarea id="caption" style="min-height:70px"></textarea>
+    </div>
+
+    <div class="card">
+      <b>🔊 เสียง</b>
+      <label class="check"><input type="checkbox" id="voiceOn" checked> เสียงพากย์ AI (Gemini)</label>
+      <div class="row">
+        <div class="grow"><label>เสียง</label><select id="voice"></select></div>
+        <div class="grow"><label>สไตล์การพูด</label>
+          <select id="vstyle">
+            <option value="พูดด้วยน้ำเสียงสดใส ตื่นเต้น เร็วนิดๆ แบบรีวิวขายของใน TikTok">สดใส ตื่นเต้น</option>
+            <option value="พูดเป็นกันเอง สบายๆ เหมือนเล่าให้เพื่อนฟัง">เป็นกันเอง</option>
+            <option value="พูดชัดเจน น่าเชื่อถือ แบบพิธีกรโฆษณา">พิธีกรโฆษณา</option>
+          </select></div>
+      </div>
+      <label class="sm btnlike">🎵 เพลงประกอบ (mp3 จากเครื่อง)<input type="file" id="music" accept="audio/*" hidden></label>
+      <div id="musicName" class="muted small"></div>
+    </div>
+
+    <div class="card">
+      <b>🎨 หน้าตาคลิป</b>
+      <div class="row">
+        <div class="grow"><label>ธีมสี</label>
+          <select id="theme"><option value="shopee">ส้ม Shopee</option><option value="pink">ชมพู</option><option value="dark">ดำทอง</option><option value="fresh">เขียวสด</option></select></div>
+        <div class="grow"><label>ความละเอียด</label>
+          <select id="res"><option value="720">720×1280 (เร็ว)</option><option value="1080">1080×1920 (ชัด)</option></select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="showPrice" checked> แสดงป้ายราคา</label>
+      <label class="check"><input type="checkbox" id="showSold" checked> แสดงยอดขาย</label>
+    </div>
+  </div>
+
+  <div class="stage">
+    <canvas id="cv" width="720" height="1280"></canvas>
+    <div class="row">
+      <button id="preview" class="grow">▶️ ดูตัวอย่าง</button>
+      <button id="make" class="btn grow">🎬 สร้างคลิป</button>
+    </div>
+    <button id="auto" class="btn big">⚡ ทำให้อัตโนมัติ (AI สคริปต์ → เสียง → คลิป → บันทึก)</button>
+    <button id="stop" class="ghost" hidden>⏹ หยุด</button>
+    <div id="msg" class="msg"></div>
+    <div id="out" class="card" hidden>
+      <video id="vid" controls playsinline></video>
+      <div class="row">
+        <a id="dl" class="btn grow">⬇️ บันทึกคลิป</a>
+        <button id="copyCap" class="grow">📋 คัดลอกแคปชัน</button>
+      </div>
+      <div class="row" id="uploads"></div>
+    </div>
+    <div class="muted small center">ระหว่างสร้างคลิปให้เปิดแท็บนี้ค้างไว้ (ถ้าสลับแท็บ ภาพจะค้าง) • คลิปบันทึกไว้ที่ Downloads/AutoPostClips</div>
+  </div>
+</div>
+
+<script src="ai.js"></script>
+<script src="clip.js"></script>
+</body>
+</html>

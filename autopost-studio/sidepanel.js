@@ -108,7 +108,7 @@ function renderProducts() {
   const list = visibleProducts();
   for (const id of picked) if (!products.some(p => p.id === id)) picked.delete(id);
   $("pCount").textContent = products.length;
-  $("bCount").textContent = picked.size;
+  $("bCount").textContent = $("bClipCount").textContent = picked.size;
   $("pAll").checked = list.length > 0 && list.every(p => picked.has(p.id));
   $("pList").innerHTML = list.map(p => `
     <div class="card prod" data-id="${p.id}">
@@ -118,9 +118,11 @@ function renderProducts() {
         <div class="t">${esc(p.title)}</div>
         <div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}${p.commRate ? `<span class="comm">💰 ${p.commRate}%</span> · ` : ""}${p.sold ? `<span class="sold">ขายแล้ว ${fmtSold(p.sold)}</span> · ` : ""}<span class="tag">${esc(p.site)}</span>
           ${p.link ? '<span class="tag link">มีลิงก์</span>' : ""}
-          ${Object.keys(p.captions || {}).length ? '<span class="tag">มีแคปชัน</span>' : ""}</div>
+          ${Object.keys(p.captions || {}).length ? '<span class="tag">มีแคปชัน</span>' : ""}
+          ${p.clip ? '<span class="tag">มีคลิป</span>' : ""}</div>
         <div class="acts">
           <button class="sm btn" data-act="write">✍️ เขียนแคปชัน</button>
+          <button class="sm" data-act="clip" title="ทำคลิปขาย">🎬 คลิป</button>
           <button class="sm" data-act="open" title="เปิดหน้าสินค้า">↗️</button>
           <button class="sm" data-act="del" title="ลบ">🗑</button>
         </div>
@@ -136,7 +138,7 @@ $("pList").addEventListener("change", (e) => {
   if (!e.target.matches("[data-pick]")) return;
   const id = e.target.closest("[data-id]").dataset.id;
   e.target.checked ? picked.add(id) : picked.delete(id);
-  $("bCount").textContent = picked.size;
+  $("bCount").textContent = $("bClipCount").textContent = picked.size;
 });
 
 // ---------- 🔥 Hot products scan ----------
@@ -305,6 +307,9 @@ $("pList").addEventListener("click", async (e) => {
     current = p; captions = { ...(p.captions || {}) };
     await chrome.storage.local.set({ currentId: p.id });
     showTab("write");
+  } else if (b.dataset.act === "clip") {
+    await chrome.storage.local.set({ currentId: p.id });
+    send({ cmd: "openClip", ids: [p.id] });
   } else if (b.dataset.act === "open") {
     chrome.tabs.create({ url: /^https?:/.test(p.url) ? p.url : (p.link || "https://shopee.co.th/search?keyword=" + encodeURIComponent(p.title)) });
   } else if (b.dataset.act === "del") {
@@ -314,6 +319,20 @@ $("pList").addEventListener("click", async (e) => {
     await saveProducts();
     renderProducts();
   }
+});
+
+$("bClip").addEventListener("click", () => {
+  const list = products.filter(p => picked.has(p.id)).map(p => p.id);
+  if (!list.length) return msg($("bMsg"), "ติ๊ก ☑️ สินค้าในคลังก่อน", "err");
+  send({ cmd: "openClip", ids: list });
+});
+// The clip page (another tab) also edits products: keep this panel in sync
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local" || !ch.products) return;
+  if (JSON.stringify(ch.products.newValue) === JSON.stringify(products)) return;
+  products = ch.products.newValue || [];
+  if (current) current = products.find(p => p.id === current.id) || null;
+  renderProducts();
 });
 
 $("exportJson").addEventListener("click", () => {

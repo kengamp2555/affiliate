@@ -1,0 +1,17 @@
+body { font-size: 14px; }
+.wrap { display: flex; gap: 16px; padding: 16px; align-items: flex-start; max-width: 1200px; margin: 0 auto; }
+.side { flex: 1; min-width: 320px; display: flex; flex-direction: column; gap: 10px; }
+.stage { width: 400px; flex: none; display: flex; flex-direction: column; gap: 8px; position: sticky; top: 12px; }
+#cv { width: 400px; height: auto; aspect-ratio: 9 / 16; border-radius: 14px; background: #111; box-shadow: 0 6px 24px #0003; }
+.imgs { display: flex; flex-wrap: wrap; gap: 6px; }
+.imgs .im { position: relative; width: 76px; height: 76px; border-radius: 8px; overflow: hidden; cursor: pointer; border: 2px solid var(--pri); background: #eee; }
+.imgs .im img, .imgs .im video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.imgs .im.off { opacity: .3; border-color: var(--line); }
+.imgs .im span { position: absolute; left: 3px; top: 2px; font-size: 11px; background: #000a; color: #fff; border-radius: 6px; padding: 0 4px; }
+.scene { display: flex; gap: 6px; align-items: flex-start; border-top: 1px dashed var(--line); padding-top: 6px; }
+.scene .n { font-weight: 700; color: var(--pri); width: 18px; padding-top: 6px; }
+.scene .f { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.scene textarea { min-height: 44px; }
+#out video { width: 100%; border-radius: 10px; background: #000; max-height: 520px; }
+#uploads { flex-wrap: wrap; }
+@media (max-width: 820px) { .wrap { flex-direction: column-reverse; } .stage { position: static; width: 100%; } #cv { width: 100%; } }
