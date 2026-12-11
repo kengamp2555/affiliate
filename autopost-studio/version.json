@@ -1,5 +1,5 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "อัปเดตอัตโนมัติ: ติดตั้งตัวอัปเดตบน Mac ครั้งเดียว แล้ว extension จะอัปเดตและรีโหลดตัวเอง (ดูวิธีใน README)"
+  "notes": "แก้: ค้นใน Shopee Affiliate อ่านได้หลายหน้าแล้ว (กดเลขหน้าให้เอง) และรูปสินค้าไม่เป็นกรอบโปรโมชันแล้ว • มีปุ่ม 🐞 คัดลอกข้อมูลดีบัก"
 }

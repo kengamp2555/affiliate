@@ -207,7 +207,11 @@ async function affSearchInPage(keyword, pages, getLinks) {
     const sold = /ขายได้\s*([\d.,]+)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/i.exec(text) || /([\d.,]+)\s*(k|m)?\+?\s*sold/i.exec(text);
     const title = lines.filter(l => !/฿|อัตราค่าคอม|ขายได้|EXTRA\s*COMM|เอา\s*ลิงก์|^ลด$|^\d+%$|^mall$|ร้านแนะนำ|commission|sold|get link/i.test(l))
       .sort((a, b) => b.length - a.length)[0] || "";
-    const img = [...c.querySelectorAll("img")].sort((a, b) => (b.naturalWidth || 0) - (a.naturalWidth || 0))[0];
+    const imgs = [...c.querySelectorAll("img")].filter(i => /^https?:/.test(i.currentSrc || i.src || ""));
+    const img = imgs.find(i => /susercontent\.com\/file\/|\/file\//.test(i.currentSrc || i.src) && i.getBoundingClientRect().width >= 80
+                && !/frame|overlay|label|badge|logo|icon/i.test((i.className || "") + (i.currentSrc || i.src)))
+      || imgs.find(i => i.getBoundingClientRect().width >= 80) || imgs[0];
+    if (!debug.img) debug.img = imgs.map(i => `${Math.round(i.getBoundingClientRect().width)}px ${i.className} ${(i.currentSrc || i.src).slice(0, 120)}`).join(" | ");
     const r = rate ? parseFloat(rate[1]) : 0;
     const p = price ? parseFloat(price[1].replace(/,/g, "")) : 0;
     // Match the page's own data (caught by aff-hook.js) by name → item id → product URL
@@ -244,6 +248,27 @@ async function affSearchInPage(keyword, pages, getLinks) {
     return link;
   }
 
+  const debug = {};
+  // Page-number button "n" in the pager under the cards (works whatever the pager's class names are)
+  function pageButton(n) {
+    const list = cards();
+    const lastTop = list.length ? list[list.length - 1].getBoundingClientRect().top + scrollY : 0;
+    const cands = [...document.querySelectorAll("li, button, a, span, div")].filter(el => {
+      if (!vis(el) || (el.innerText || "").trim() !== String(n)) return false;
+      if ([...el.children].some(ch => (ch.innerText || "").trim() === String(n))) return false;   // take the innermost
+      const r = el.getBoundingClientRect();
+      if (r.top + scrollY < lastTop || r.width > 80) return false;                                  // below the cards, small
+      const box = el.parentElement?.parentElement || el.parentElement;
+      return box && new RegExp("(^|\\D)" + (n - 1) + "(\\D|$)").test(box.innerText || "");     // next to the previous number
+    });
+    const el = cands.pop();
+    return el ? (el.closest("li, button, a") || el) : null;
+  }
+  function pagerDebug() {
+    const el = [...document.querySelectorAll("ul, nav, div")].filter(e => vis(e) && /^\s*[<‹]?\s*1\s*2\s*3/.test((e.innerText || "").replace(/\n/g, " "))).pop();
+    return el ? el.outerHTML.replace(/\s+/g, " ").slice(0, 1200) : "pager not found";
+  }
+
   // 1) Search
   if (keyword != null) {
     const input = [...document.querySelectorAll("input")].find(i => vis(i) && /ค้นหา|search/i.test(i.placeholder || ""));
@@ -274,13 +299,14 @@ async function affSearchInPage(keyword, pages, getLinks) {
     }
     read++;
     if (pg === (pages || 1) - 1) break;
-    const next = document.querySelector(".ant-pagination-next:not(.ant-pagination-disabled), [class*=pagination] [class*=next]:not([class*=disabled]):not([disabled])")
-      || [...document.querySelectorAll("[class*=pagination] button, [class*=pagination] li")].filter(el => vis(el) && !el.disabled && !el.closest("[class*=disabled], [aria-disabled=true]")).pop();
-    if (!next || next.getAttribute("aria-disabled") === "true" || next.disabled) break;
+    const target = pageButton(pg + 2);
+    if (!target) { debug.pager = pagerDebug(); break; }
     const before = signature();
-    (next.querySelector("button, a") || next).click();
-    if (!(await waitChange(before, 10000))) break;
+    target.scrollIntoView({ block: "center" });
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.dispatchEvent(new MouseEvent(t, { bubbles: true }));
+    target.click();
+    if (!(await waitChange(before, 12000))) { debug.pager = "no change after clicking page " + (pg + 2) + " · " + pagerDebug(); break; }
     window.scrollTo(0, 0);
   }
-  return { items: [...items.values()], pagesRead: read };
+  return { items: [...items.values()], pagesRead: read, debug };
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AutoPost Studio",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5rOHpwun2fsoHxbh3550p5aVkrMZNE/7yfVreYNPQEMLJ0/gOw65rU/MfgwAC2XEllzG5UueLiiveDdlfpoaA8FhqGdRPMrm64V3kHxA+bAll6UdpAhmOXE6sXm60+j7Tt9Dy2toPjLQrrmNIUkSCOb5NaFyUkGD2nvXd/PT/axzsPFBW55XXVdtTIxqc8cTdKf1QmR20Zfi4tMpYKd7SVcXXE6MCN086Fqbl8wZOgJne72UsCbpHwMKCk8llJn1MuQqvV3Fvz2i/t9dkAlcrDB/rVSImllsIjYO3WMGwX1AXMfQT3yjyu5YlKEnLDDbZP2v4aii6QJQU8nXFAUGxwIDAQAB",
   "description": "ดึงสินค้าจาก Shopee / TikTok Shop / Lazada • AI เขียนแคปชัน + แฮชแท็กทุกแพลตฟอร์ม • ลิงก์ Shopee Affiliate • คิวตั้งเวลาโพสต์",
   "permissions": [

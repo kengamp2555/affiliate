@@ -205,6 +205,8 @@ $("oApiSearch").addEventListener("click", () => offerSearch(1));
 $("oMore").addEventListener("click", () => offerSearch(oPage + 1));
 $("oKey").addEventListener("keydown", (e) => { if (e.key === "Enter") affPortalSearch(); });
 $("oSearch").addEventListener("click", affPortalSearch);
+let lastDebug = "";
+$("hDebug").addEventListener("click", (e) => copy(lastDebug, e.target));
 async function affPortalSearch() {
   const kw = $("oKey").value.trim();
   if (!kw) return msg($("hMsg"), "พิมพ์ชื่อสินค้าก่อน", "err");
@@ -219,8 +221,10 @@ async function affPortalSearch() {
   hotItems = [];
   mergeHot(r.items);
   $("hSort").value = "score";
+  lastDebug = JSON.stringify({ v: chrome.runtime.getManifest().version, pages, pagesRead: r.pagesRead, count: r.items.length, ...r.debug }, null, 1);
+  $("hDebug").hidden = false;
   const withLink = r.items.filter(i => i.link).length;
-  msg($("hMsg"), `"${kw}": อ่าน ${r.pagesRead} หน้า เจอ ${r.items.length} สินค้า${withLink ? ` (มีลิงก์ ${withLink})` : ""} • เรียงตามความคุ้ม เปลี่ยนการเรียงได้ด้านล่าง`, "ok");
+  msg($("hMsg"), `"${kw}": อ่าน ${r.pagesRead}/${pages} หน้า เจอ ${r.items.length} สินค้า${withLink ? ` (มีลิงก์ ${withLink})` : ""} • เรียงตามความคุ้ม เปลี่ยนการเรียงได้ด้านล่าง`, "ok");
   renderHot();
 }
 $("hList").addEventListener("change", (e) => {
