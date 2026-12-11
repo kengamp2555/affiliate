@@ -207,11 +207,12 @@ async function affSearchInPage(keyword, pages, getLinks) {
     const sold = /ขายได้\s*([\d.,]+)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/i.exec(text) || /([\d.,]+)\s*(k|m)?\+?\s*sold/i.exec(text);
     const title = lines.filter(l => !/฿|อัตราค่าคอม|ขายได้|EXTRA\s*COMM|เอา\s*ลิงก์|^ลด$|^\d+%$|^mall$|ร้านแนะนำ|commission|sold|get link/i.test(l))
       .sort((a, b) => b.length - a.length)[0] || "";
-    const imgs = [...c.querySelectorAll("img")].filter(i => /^https?:/.test(i.currentSrc || i.src || ""));
-    const img = imgs.find(i => /susercontent\.com\/file\/|\/file\//.test(i.currentSrc || i.src) && i.getBoundingClientRect().width >= 80
-                && !/frame|overlay|label|badge|logo|icon/i.test((i.className || "") + (i.currentSrc || i.src)))
-      || imgs.find(i => i.getBoundingClientRect().width >= 80) || imgs[0];
-    if (!debug.img) debug.img = imgs.map(i => `${Math.round(i.getBoundingClientRect().width)}px ${i.className} ${(i.currentSrc || i.src).slice(0, 120)}`).join(" | ");
+    // Real product image: lazy-loaded pictures keep their URL in data-src until scrolled into view;
+    // the placeholder / promo frame is the same picture on many cards (commonSrc), so skip it.
+    const imgs = [...c.querySelectorAll("img")].map(i => ({ i, src: srcOf(i) })).filter(x => /^https?:/.test(x.src));
+    const ok = imgs.filter(x => !commonSrc.has(x.src) && !/frame|overlay|label|badge|logo|icon|placeholder|default/i.test((x.i.className || "") + x.src));
+    const pickImg = ok.find(x => /\/file\//.test(x.src)) || ok[0];
+    if (!debug.img) debug.img = imgs.map(x => `${Math.round(x.i.getBoundingClientRect().width)}px ${x.i.className} ${commonSrc.has(x.src) ? "[common] " : ""}${x.src.slice(0, 120)}`).join(" | ");
     const r = rate ? parseFloat(rate[1]) : 0;
     const p = price ? parseFloat(price[1].replace(/,/g, "")) : 0;
     // Match the page's own data (caught by aff-hook.js) by name → item id → product URL
@@ -222,7 +223,7 @@ async function affSearchInPage(keyword, pages, getLinks) {
       sold: sold ? num(sold[1], sold[2]) : 0, rating: h?.rating || 0,
       commRate: r, commission: p && r ? +(p * r / 100).toFixed(2) : 0,
       extra: /EXTRA\s*COMM/i.test(text),
-      images: img ? [img.currentSrc || img.src] : (h?.images || []),
+      images: pickImg ? [pickImg.src] : (h?.images || []),
       url: h?.url || "", link: h?.link || "", _card: c
     };
   }
@@ -249,6 +250,20 @@ async function affSearchInPage(keyword, pages, getLinks) {
   }
 
   const debug = {};
+  const srcOf = (i) => {
+    const ds = i.getAttribute("data-src") || i.getAttribute("data-original") || i.getAttribute("data-lazy") || "";
+    const cur = i.currentSrc || i.src || "";
+    return (/^https?:/.test(ds) && (!/^https?:/.test(cur) || cur === ds || commonSrc.has(cur))) ? ds : cur;
+  };
+  let commonSrc = new Set();
+  // Scroll every card into view so the page loads its real pictures, then note pictures shared by many cards
+  async function loadImages() {
+    for (const c of cards()) { c.scrollIntoView({ block: "center" }); await sleep(120); }
+    await sleep(700);
+    const count = new Map();
+    for (const c of cards()) new Set([...c.querySelectorAll("img")].map(i => i.currentSrc || i.src)).forEach(u => count.set(u, (count.get(u) || 0) + 1));
+    commonSrc = new Set([...count].filter(([u, n]) => n >= 3).map(([u]) => u));
+  }
   // Page-number button "n" in the pager under the cards (works whatever the pager's class names are)
   function pageButton(n) {
     const list = cards();
@@ -289,6 +304,7 @@ async function affSearchInPage(keyword, pages, getLinks) {
   const items = new Map();
   let read = 0;
   for (let pg = 0; pg < Math.max(1, pages || 1); pg++) {
+    await loadImages();
     for (const c of cards()) {
       const it = readCard(c);
       if (!it.title) continue;

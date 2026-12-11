@@ -1,5 +1,5 @@
 {
-  "version": "0.5.2",
+  "version": "0.5.3",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "กด 🔄 แล้วอัปเดตทันที (ต้องรันคำสั่งติดตั้งตัวอัปเดตใหม่อีก 1 ครั้ง) • ตัวอัปเดตไม่ติดแคชของ GitHub แล้ว"
+  "notes": "แก้รูปสินค้าตอนค้นใน Shopee Affiliate: เลื่อนผ่านทุกการ์ดให้รูปโหลดก่อนอ่าน และไม่เอารูปชั่วคราว"
 }
