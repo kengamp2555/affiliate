@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>AutoPost Studio</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<header>
+  <img src="icon48.png" alt="">
+  <div class="brand"><b>AutoPost Studio</b><span id="hdrVer"></span></div>
+  <button id="uCheck" class="ghost sm" title="เช็กเวอร์ชันใหม่">🔄</button>
+</header>
+
+<div id="updateBanner" class="banner" hidden>
+  <div>🔔 มีเวอร์ชันใหม่ <b id="uLatest"></b> (ของคุณ <span id="uMine"></span>)</div>
+  <div id="uNotes" class="muted"></div>
+  <a id="uDownload" class="btn" target="_blank">⬇️ ดาวน์โหลดเวอร์ชันใหม่ (.zip)</a>
+  <div class="muted small">แตก zip ทับโฟลเดอร์เดิม → chrome://extensions → กด ↻ รีโหลด</div>
+</div>
+<div id="uStatus" class="muted small center"></div>
+
+<nav>
+  <button data-tab="products" class="on">📦 สินค้า</button>
+  <button data-tab="write">✍️ แคปชัน</button>
+  <button data-tab="queue">⏰ คิว <span id="dueBadge" class="badge" hidden></span></button>
+  <button data-tab="settings">⚙️</button>
+</nav>
+
+<!-- 📦 Products -->
+<section id="tab-products">
+  <button id="grab" class="btn big">➕ ดึงสินค้าจากแท็บที่เปิดอยู่</button>
+  <div class="muted small">รองรับ Shopee, TikTok Shop, Lazada และเว็บที่มีข้อมูลสินค้ามาตรฐาน</div>
+  <div id="grabMsg" class="msg"></div>
+  <div class="row between">
+    <b>สินค้าในคลัง (<span id="pCount">0</span>)</b>
+    <span>
+      <button id="exportJson" class="ghost sm">⬇️ Export</button>
+      <label class="ghost sm btnlike">⬆️ Import<input type="file" id="importJson" accept=".json" hidden></label>
+    </span>
+  </div>
+  <input id="pSearch" placeholder="🔎 ค้นหาชื่อสินค้า">
+  <div id="pList"></div>
+</section>
+
+<!-- ✍️ Write -->
+<section id="tab-write" hidden>
+  <div id="wEmpty" class="muted center">เลือกสินค้าจากแท็บ 📦 ก่อน (กดปุ่ม ✍️ ที่การ์ดสินค้า)</div>
+  <div id="wBody" hidden>
+    <div id="wProduct" class="card"></div>
+    <label>ลิงก์ที่จะใส่ในโพสต์</label>
+    <div class="row">
+      <input id="wLink" placeholder="ลิงก์ Affiliate หรือลิงก์สินค้า">
+      <button id="wAff" class="sm" title="สร้างลิงก์ Shopee Affiliate">🔗 Affiliate</button>
+    </div>
+    <label>แพลตฟอร์ม</label>
+    <div id="wPlats" class="chips"></div>
+    <div class="row">
+      <div class="grow"><label>โทน</label>
+        <select id="wTone">
+          <option value="fun">😄 สนุก เป็นกันเอง</option>
+          <option value="review">🗣️ เล่าแบบรีวิว</option>
+          <option value="pro">📋 ข้อมูลแน่น น่าเชื่อถือ</option>
+          <option value="urgent">🔥 เร่งให้รีบซื้อ</option>
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" id="wImg" checked> ให้ AI ดูรูปสินค้า</label>
+    </div>
+    <label>หมายเหตุเพิ่ม (ไม่บังคับ)</label>
+    <input id="wExtra" placeholder="เช่น มีโค้ดลด 50.- / เน้นคนทำงานออฟฟิศ">
+    <div class="row">
+      <button id="wAI" class="btn grow">✨ เขียนด้วย AI</button>
+      <button id="wTpl" class="ghost">📝 แม่แบบ</button>
+    </div>
+    <div id="wMsg" class="msg"></div>
+    <div id="wOut"></div>
+    <div id="wSched" class="card" hidden>
+      <b>⏰ ใส่ทุกแพลตฟอร์มเข้าคิวโพสต์</b>
+      <div class="row">
+        <div class="grow"><label>เริ่ม</label><input type="datetime-local" id="sStart"></div>
+        <div><label>ห่างกัน (นาที)</label><input type="number" id="sGap" value="15" min="0" style="width:70px"></div>
+        <div><label>สุ่ม ±</label>
+          <select id="sJit"><option value="0">ไม่สุ่ม</option><option value="3">3 นาที</option><option value="5" selected>5 นาที</option><option value="10">10 นาที</option></select>
+        </div>
+      </div>
+      <button id="sAdd" class="btn">➕ เพิ่มเข้าคิว</button>
+    </div>
+  </div>
+</section>
+
+<!-- ⏰ Queue -->
+<section id="tab-queue" hidden>
+  <div class="row between">
+    <b>คิวโพสต์</b>
+    <button id="qClear" class="ghost sm">🧹 ลบที่โพสต์แล้ว</button>
+  </div>
+  <div class="muted small">ถึงเวลาจะมีแจ้งเตือน • กด 📋 คัดลอกแคปชัน → ↗️ เปิดหน้าโพสต์ → วางแล้วโพสต์ → ✅</div>
+  <div id="qList"></div>
+</section>
+
+<!-- ⚙️ Settings -->
+<section id="tab-settings" hidden>
+  <label>Gemini API key</label>
+  <input id="setKey" type="password" placeholder="AIza…" autocomplete="off">
+  <div class="muted small">ขอฟรีที่ <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> • เก็บไว้ในเครื่องนี้เท่านั้น</div>
+  <label>รุ่นโมเดล</label>
+  <input id="setModel" placeholder="gemini-2.5-flash">
+  <label>Shopee Affiliate Sub ID (ไม่บังคับ)</label>
+  <input id="setSub" placeholder="เช่น tiktok01">
+  <label>แพลตฟอร์มเริ่มต้น</label>
+  <div id="setPlats" class="chips"></div>
+  <button id="setSave" class="btn">💾 บันทึก</button>
+  <div id="setMsg" class="msg"></div>
+</section>
+
+<script src="ai.js"></script>
+<script src="sidepanel.js"></script>
+</body>
+</html>

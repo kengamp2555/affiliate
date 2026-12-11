@@ -1,0 +1,132 @@
+importScripts("update.js", "affiliate.js", "grab.js", "ai.js");
+
+// Toolbar icon opens the side panel
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+function ensureAlarm() {
+  chrome.alarms.create("tick", { delayInMinutes: 0.2, periodInMinutes: 1 });
+}
+chrome.runtime.onInstalled.addListener(() => {
+  ensureAlarm();
+  // After install/update, drop the old "new version" notice and check again
+  chrome.storage.local.set({ update: null, updCheckedAt: 0 }).then(() => checkUpdate(true));
+});
+chrome.runtime.onStartup.addListener(ensureAlarm);
+chrome.alarms.get("tick").then(a => { if (!a) ensureAlarm(); });
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === "tick") { queueTick(); checkUpdate(); }
+});
+
+// ---------- Post queue: notify when a post is due ----------
+async function queueTick() {
+  const { queue = [] } = await chrome.storage.local.get("queue");
+  const now = Date.now();
+  let changed = false;
+  for (const q of queue) {
+    if (q.status === "wait" && q.at <= now) {
+      q.status = "due";
+      changed = true;
+      const P = PLATFORMS[q.platform] || {};
+      chrome.notifications.create("q:" + q.id, {
+        type: "basic", iconUrl: "icon128.png",
+        title: `⏰ ถึงเวลาโพสต์ ${P.name || q.platform}`,
+        message: (q.title || "").slice(0, 90) + "\nกดเพื่อเปิดหน้าโพสต์ (แคปชันอยู่ในแผงด้านข้าง)",
+        priority: 2, requireInteraction: true
+      });
+    }
+  }
+  if (changed) {
+    await chrome.storage.local.set({ queue });
+    updateBadge(queue);
+  }
+}
+function updateBadge(queue) {
+  const n = queue.filter(q => q.status === "due").length;
+  chrome.action.setBadgeText({ text: n ? String(n) : "" });
+  chrome.action.setBadgeBackgroundColor({ color: "#dc2626" });
+}
+chrome.notifications.onClicked.addListener(async (id) => {
+  chrome.notifications.clear(id);
+  if (id.startsWith("q:")) {
+    const { queue = [] } = await chrome.storage.local.get("queue");
+    const q = queue.find(x => x.id === id.slice(2));
+    const url = q && PLATFORMS[q.platform]?.upload;
+    if (url) chrome.tabs.create({ url });
+  }
+});
+
+// ---------- Grab product from the active tab ----------
+async function grabActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab || !/^https?:/.test(tab.url || "")) return { error: "เปิดหน้าสินค้า (Shopee / TikTok Shop / Lazada) ในแท็บนี้ก่อน" };
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: grabProductInPage });
+    const p = res?.result;
+    if (!p || !p.ok) return { error: "ไม่เจอข้อมูลสินค้าในหน้านี้ ลองเลื่อนหน้าให้โหลดครบแล้วกดใหม่" };
+    return { product: p };
+  } catch (e) {
+    return { error: "อ่านหน้านี้ไม่ได้: " + (e.message || e) };
+  }
+}
+
+// ---------- Shopee Affiliate link ----------
+function waitForTabLoad(tabId, timeout = 45000) {
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(t); chrome.tabs.onUpdated.removeListener(fn); resolve(); };
+    const fn = (id, info) => { if (id === tabId && info.status === "complete") done(); };
+    const t = setTimeout(done, timeout);
+    chrome.tabs.onUpdated.addListener(fn);
+  });
+}
+function cleanShopeeUrl(url) {
+  const m = /-i\.(\d+)\.(\d+)/.exec(url) || /\/product\/(\d+)\/(\d+)/.exec(url);
+  return m ? `https://shopee.co.th/product/${m[1]}/${m[2]}` : url.split("?")[0];
+}
+async function makeAffiliateLink(url, subId) {
+  const clean = cleanShopeeUrl(url);
+  const { affCache = {} } = await chrome.storage.local.get("affCache");
+  if (!subId && affCache[clean]) return { link: affCache[clean], cached: true };
+  const tab = await chrome.tabs.create({ url: "https://affiliate.shopee.co.th/offer/custom_link", active: false });
+  try {
+    await waitForTabLoad(tab.id, 30000);
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, func: affiliateLinkInPage, args: [clean, subId || ""]
+    });
+    const r = res?.result || { error: "ไม่ได้ผลลัพธ์" };
+    if (r.error === "login") r.error = "ต้องล็อกอิน Shopee Affiliate ใน Chrome ก่อน (affiliate.shopee.co.th)";
+    if (r.link) {
+      affCache[clean] = r.link;
+      const keys = Object.keys(affCache);
+      if (keys.length > 500) keys.slice(0, keys.length - 500).forEach(k => delete affCache[k]);
+      await chrome.storage.local.set({ affCache });
+    }
+    return r;
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+// ---------- Messages from the side panel ----------
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  (async () => {
+    switch (msg.cmd) {
+      case "grab": return grabActiveTab();
+      case "aff": return makeAffiliateLink(msg.url, msg.subId);
+      case "write": return writeCaptions(msg.product, msg.opts);
+      case "template": return { text: templateCaption(msg.product, msg.platform, msg.link) };
+      case "checkUpdate": return checkUpdate(true);
+      case "queueChanged": {
+        const { queue = [] } = await chrome.storage.local.get("queue");
+        updateBadge(queue);
+        return { ok: true };
+      }
+      case "openUpload": {
+        const url = PLATFORMS[msg.platform]?.upload;
+        if (url) await chrome.tabs.create({ url });
+        return { ok: !!url };
+      }
+    }
+    return { error: "unknown cmd" };
+  })().then(reply, e => reply({ error: String(e?.message || e) }));
+  return true;
+});
