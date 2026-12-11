@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "ใหม่: 💰 พิมพ์ค้นสินค้าในแผง → ระบบกรอกช่องค้นหาในหน้า Shopee Affiliate ให้ อ่านค่าคอม %/ราคา/ยอดขาย หลายหน้า และกด 'เอา ลิงก์' ให้ได้ (ไม่ต้องใช้ API)"
+  "notes": "อัปเดตอัตโนมัติ: ติดตั้งตัวอัปเดตบน Mac ครั้งเดียว แล้ว extension จะอัปเดตและรีโหลดตัวเอง (ดูวิธีใน README)"
 }

@@ -25,6 +25,8 @@ async function load() {
   queue = s.queue || [];
   current = products.find(p => p.id === s.currentId) || null;
 }
+// Tell the background not to auto-reload while a long job runs
+const busy = (on) => chrome.storage.session.set({ busyUntil: on ? Date.now() + 30 * 60e3 : 0 });
 const saveProducts = () => chrome.storage.local.set({ products });
 const saveQueue = async () => { await chrome.storage.local.set({ queue }); send({ cmd: "queueChanged" }); };
 
@@ -57,6 +59,7 @@ document.querySelectorAll("nav button").forEach(b => b.addEventListener("click",
   };
   chrome.storage.local.get("update").then(({ update }) => show(update));
   $("uCheck").addEventListener("click", async () => {
+    send({ cmd: "reloadIfChanged" });   // files already replaced by the Mac updater → reload now
     $("uCheck").disabled = true;
     $("uStatus").textContent = "กำลังเช็ค…";
     const upd = await send({ cmd: "checkUpdate" });
@@ -208,7 +211,9 @@ async function affPortalSearch() {
   const pages = +$("oPages").value, links = $("oLinks").checked;
   $("oSearch").disabled = true;
   msg($("hMsg"), `กำลังค้น "${kw}" ในหน้า Shopee Affiliate (${pages} หน้า${links ? " + เอาลิงก์" : ""})… อย่าปิดแท็บนั้นระหว่างทำงาน`);
+  busy(true);
   const r = await send({ cmd: "affSearch", keyword: kw, pages, getLinks: links });
+  busy(false);
   $("oSearch").disabled = false;
   if (r.error) return msg($("hMsg"), r.error, "err");
   hotItems = [];
@@ -249,6 +254,7 @@ $("bRun").addEventListener("click", async () => {
   if (!settings.geminiKey) return msg($("bMsg"), "ใส่ Gemini API key ในแท็บ ⚙️ ก่อน", "err");
   if (!settings.platforms.length) return msg($("bMsg"), "เลือกแพลตฟอร์มเริ่มต้นในแท็บ ⚙️ ก่อน", "err");
   batchStop = false;
+  busy(true);
   $("bRun").disabled = true; $("bStop").hidden = false; $("bStop").disabled = false;
   let done = 0, skipped = 0, failed = 0;
   for (let n = 0; n < list.length && !batchStop; n++) {
@@ -276,6 +282,7 @@ $("bRun").addEventListener("click", async () => {
     if (n < list.length - 1 && !batchStop) await wait(4500);   // stay under the free-tier rate limit
   }
   $("bRun").disabled = false; $("bStop").hidden = true;
+  busy(false);
   msg($("bMsg"), `${batchStop ? "หยุดแล้ว" : "เสร็จแล้ว"}: เขียนได้ ${done} • ข้าม ${skipped} • ไม่สำเร็จ ${failed}` +
     (done ? " • เปิด ✍️ ที่การ์ดสินค้าเพื่อดู/ตั้งเวลาโพสต์" : ""), failed && !done ? "err" : "ok");
 });

@@ -10,12 +10,30 @@ chrome.runtime.onInstalled.addListener(() => {
   ensureAlarm();
   // After install/update, drop the old "new version" notice and check again
   chrome.storage.local.set({ update: null, updCheckedAt: 0 }).then(() => checkUpdate(true));
+  chrome.storage.local.get("justUpdated").then(({ justUpdated: j }) => {
+    if (j && j.to === VER && Date.now() - j.at < 10 * 60e3)
+      chrome.notifications.create("updated", { type: "basic", iconUrl: "icon128.png",
+        title: "✅ AutoPost Studio อัปเดตเป็น v" + VER + " แล้ว", message: "อัปเดตอัตโนมัติจาก GitHub", priority: 0 });
+  });
 });
 chrome.runtime.onStartup.addListener(ensureAlarm);
 chrome.alarms.get("tick").then(a => { if (!a) ensureAlarm(); });
 chrome.alarms.onAlarm.addListener(a => {
-  if (a.name === "tick") { queueTick(); checkUpdate(); }
+  if (a.name === "tick") { queueTick(); checkUpdate(); reloadIfFilesChanged(); }
 });
+
+// ---------- Auto-reload: the Mac updater (tools/mac-install.sh) replaces the files on disk;
+// when manifest.json on disk has a different version than the running one, reload ourselves.
+async function reloadIfFilesChanged() {
+  try {
+    const disk = await (await fetch(chrome.runtime.getURL("manifest.json") + "?t=" + Date.now(), { cache: "no-store" })).json();
+    if (!disk.version || disk.version === VER) return;
+    const { busyUntil = 0 } = await chrome.storage.session.get("busyUntil");
+    if (busyUntil > Date.now()) return;          // side panel is in the middle of a search / batch
+    await chrome.storage.local.set({ justUpdated: { from: VER, to: disk.version, at: Date.now() } });
+    chrome.runtime.reload();
+  } catch (e) {}
+}
 
 // ---------- Post queue: notify when a post is due ----------
 async function queueTick() {
@@ -165,6 +183,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "write": return writeCaptions(msg.product, msg.opts);
       case "template": return { text: templateCaption(msg.product, msg.platform, msg.link) };
       case "checkUpdate": return checkUpdate(true);
+      case "reloadIfChanged": await reloadIfFilesChanged(); return { ok: true };
       case "queueChanged": {
         const { queue = [] } = await chrome.storage.local.get("queue");
         updateBadge(queue);
