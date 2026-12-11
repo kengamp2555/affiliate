@@ -1,5 +1,5 @@
 {
-  "version": "0.5.3",
+  "version": "0.5.4",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "แก้รูปสินค้าตอนค้นใน Shopee Affiliate: เลื่อนผ่านทุกการ์ดให้รูปโหลดก่อนอ่าน และไม่เอารูปชั่วคราว"
+  "notes": "แก้ปุ่ม 🔄 ค้างที่ 'กำลังเช็กและอัปเดต…' (ตัวช่วยในเครื่องรออ่านข้อมูลไม่จบ) และตั้งเวลาสูงสุด 90 วินาที"
 }

@@ -27,7 +27,10 @@ chrome.alarms.onAlarm.addListener(a => {
 async function updateNow() {
   let host = null;
   try {
-    host = await chrome.runtime.sendNativeMessage("com.kengamp.autopost", { cmd: "update" });
+    host = await Promise.race([
+      chrome.runtime.sendNativeMessage("com.kengamp.autopost", { cmd: "update" }),
+      new Promise((_, no) => setTimeout(() => no(new Error("ตัวอัปเดตในเครื่องไม่ตอบภายใน 90 วินาที")), 90000))
+    ]);
   } catch (e) {
     host = { error: String(e?.message || e) };
   }
