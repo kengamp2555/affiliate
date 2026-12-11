@@ -22,10 +22,17 @@
     </div>
 
     <div class="card">
-      <div class="row between"><b>🖼 รูปในคลิป</b><span class="muted small">คลิกรูปเพื่อเอาออก/ใส่กลับ</span></div>
-      <div id="imgs" class="imgs"></div>
+      <div class="row between"><b>🖼 รูปในคลิป</b><span class="muted small">คลิกรูปเพื่อติ๊ก ✓ / เอาออก</span></div>
       <div class="row">
-        <button id="moreImgs" class="sm" title="เปิดหน้าสินค้าแล้วดึงรูปทั้งหมด">📥 ดึงรูปเพิ่มจากหน้าสินค้า</button>
+        <div class="grow"><label>ดึงรูปจากหน้าสินค้า</label>
+          <select id="imgMode"><option value="auto">อัตโนมัติ: เลือกเฉพาะรูปที่เป็นสินค้าเดียวกับปก</option><option value="manual">ดึงมาทั้งหมด แล้วติ๊กเลือกเอง</option></select></div>
+        <div><label>จำนวนรูป (รวมปก)</label>
+          <select id="imgCount"><option>2</option><option>3</option><option selected>4</option><option>5</option></select></div>
+      </div>
+      <div id="imgs" class="imgs"></div>
+      <div class="row" style="flex-wrap:wrap">
+        <button id="moreImgs" class="sm" title="เปิดหน้าสินค้าแล้วดึงรูป">📥 ดึงรูปจากหน้าสินค้า</button>
+        <button id="pickSame" class="sm" title="ให้ AI ดูว่ารูปไหนเป็นสินค้าเดียวกับรูปปก">🤖 คัดรูปที่เหมือนปก</button>
         <label class="sm btnlike">➕ รูป/วิดีโอจากเครื่อง<input type="file" id="addFiles" accept="image/*,video/*" multiple hidden></label>
       </div>
     </div>

@@ -68,25 +68,102 @@ function makeBg(src, w, h) {
   drawCover(x, src, -20, -20, c.width + 40, c.height + 40, 1, 0);
   return c;
 }
+// p.images = the product's own photos (cover first); p.imagePool = everything grabbed from the product page;
+// p.clipImages = the photos ticked for the clip (remembered per product)
+const imgMode = () => $("imgMode").value;
+const imgCount = () => +$("imgCount").value || 4;
 async function loadMedia(p) {
   media = [];
   renderImgs("กำลังโหลดรูป…");
-  const urls = (p.images || []).filter(u => /^https?:/.test(u)).slice(0, 10);
+  const pool = imgMode() === "manual" ? (p.imagePool || []) : (p.clipImages || []);
+  const urls = [...new Set([...(p.images || []), ...pool])].filter(u => /^https?:/.test(u)).slice(0, 24);
   const bmps = await Promise.all(urls.map(fetchBitmap));
-  bmps.forEach((bmp, i) => { if (bmp) media.push({ src: urls[i], kind: "img", bmp, on: true }); });
-  // skip tiny thumbs when we have bigger ones
-  if (media.length > 1) media.forEach(m => { if (m.bmp.width < 200) m.on = false; });
-  if (!media.some(m => m.on)) media.forEach(m => m.on = true);
+  const own = new Set(p.images || []);
+  bmps.forEach((bmp, i) => {
+    if (!bmp) return;
+    const on = p.clipImages ? p.clipImages.includes(urls[i]) : own.has(urls[i]) && bmp.width >= 200;
+    media.push({ src: urls[i], kind: "img", bmp, on });
+  });
+  if (!media.some(m => m.on) && media[0]) media[0].on = true;
   prepBgs();
   renderImgs();
 }
+const saveSelection = () => P && patchProduct(P.id, { clipImages: media.filter(m => m.on && /^https?:/.test(m.src)).map(m => m.src) });
+
+// ---------- which photos show the same product as the cover? ----------
+async function thumbB64(bmp, size = 256) {
+  const r = size / Math.max(bmp.width, bmp.height);
+  const c = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * r)), Math.max(1, Math.round(bmp.height * r)));
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const buf = new Uint8Array(await (await c.convertToBlob({ type: "image/jpeg", quality: 0.8 })).arrayBuffer());
+  let str = "";
+  for (let i = 0; i < buf.length; i += 0x8000) str += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(str);
+}
+// Gemini looks at the cover + candidates → indices of candidates that are the same product, best first
+async function aiSameProduct(cover, cands) {
+  const parts = [{ text: `รูปที่ 0 คือรูปปกของสินค้า "${P.title}"
+รูปที่ 1-${cands.length} คือรูปที่ดึงมาจากหน้าสินค้า ซึ่งอาจปนรูปสินค้าอื่น (สินค้าแนะนำ / ร้านอื่น) รูปคน รูปโปรไฟล์ แบนเนอร์ หรือโลโก้
+เลือกเฉพาะรูปที่เป็น "สินค้าชิ้นเดียวกับรูปปก" (มุมอื่น สีอื่นของรุ่นเดียวกัน ภาพขยายรายละเอียด ภาพตารางขนาด/สเปกของสินค้านี้ หรือภาพใช้งานจริงที่เห็นสินค้านี้ชัด)
+ห้ามเลือกสินค้าชนิดอื่น รูปคนที่ไม่ได้ใช้สินค้านี้ แบนเนอร์โปรโมชัน หรือรูปเกือบว่าง
+เรียงจากรูปที่ดีที่สุดสำหรับทำคลิปขาย ตอบ JSON เท่านั้น: {"same":[เลขรูป,...]}` }];
+  parts.push({ text: "รูปที่ 0 (ปก):" }, { inline_data: { mime_type: "image/jpeg", data: await thumbB64(cover.bmp) } });
+  for (let i = 0; i < cands.length; i++)
+    parts.push({ text: `รูปที่ ${i + 1}:` }, { inline_data: { mime_type: "image/jpeg", data: await thumbB64(cands[i].bmp, 192) } });
+  const g = await geminiGenerate(parts, { temperature: 0, responseMimeType: "application/json" });
+  if (g.error) return g;
+  const o = geminiJSONText(g.json);
+  if (!o || !Array.isArray(o.same)) return { error: "อ่านผลจาก AI ไม่ได้" };
+  return { order: [...new Set(o.same.map(Number))].filter(i => i >= 1 && i <= cands.length).map(i => i - 1) };
+}
+// No-AI fallback: colour histogram of the object (near-white background ignored), compared with the cover
+function colorHist(bmp) {
+  const c = new OffscreenCanvas(48, 48), x = c.getContext("2d");
+  x.drawImage(bmp, 0, 0, 48, 48);
+  const d = x.getImageData(0, 0, 48, 48).data, h = new Float32Array(64);
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) continue;
+    h[(d[i] >> 6) * 16 + (d[i + 1] >> 6) * 4 + (d[i + 2] >> 6)]++; n++;
+  }
+  if (n) for (let i = 0; i < 64; i++) h[i] /= n;
+  return h;
+}
+function localSameProduct(cover, cands) {
+  const hc = colorHist(cover.bmp);
+  return cands.map((m, i) => { const h = colorHist(m.bmp); let s = 0; for (let k = 0; k < 64; k++) s += Math.min(hc[k], h[k]); return { i, s }; })
+    .filter(x => x.s >= 0.5).sort((a, b) => b.s - a.s).map(x => x.i);
+}
+// Tick the cover + the (count-1) best matching photos. Auto mode also hides the photos that don't match.
+async function pickSameAsCover(hideOthers) {
+  const imgs = media.filter(m => m.kind === "img");
+  if (imgs.length < 2) return { picked: imgs.length };
+  const cover = imgs[0], cands = imgs.slice(1);
+  let order, how = "AI";
+  const r = await aiSameProduct(cover, cands);
+  if (r.error) { order = localSameProduct(cover, cands); how = "เทียบสี (AI ใช้ไม่ได้: " + r.error + ")"; }
+  else order = r.order;
+  const keep = new Set([cover, ...order.slice(0, imgCount() - 1).map(i => cands[i])]);
+  for (const m of imgs) m.on = keep.has(m);
+  if (hideOthers) media = media.filter(m => m.kind !== "img" || keep.has(m));
+  renderImgs();
+  await saveSelection();
+  return { picked: keep.size, matched: order.length, how };
+}
+$("pickSame").addEventListener("click", async () => {
+  $("pickSame").disabled = true; msg("🤖 กำลังดูว่ารูปไหนเป็นสินค้าเดียวกับปก…");
+  const r = await pickSameAsCover(false);
+  $("pickSame").disabled = false;
+  msg(`เลือกไว้ ${r.picked} รูป (เจอรูปที่ตรงกับปก ${r.matched ?? 0} รูป • ${r.how || ""}) — คลิกรูปเพื่อแก้เองได้`, "ok");
+});
+
 function prepBgs() {
   const { W, H } = dims();
   for (const m of media) if (m.kind === "img") m.bg = makeBg(m.bmp, W, H);
 }
 function renderImgs(note) {
   $("imgs").innerHTML = media.map((m, i) => `<div class="im ${m.on ? "" : "off"}" data-i="${i}">${m.kind === "video"
-    ? `<video src="${m.src}" muted></video><span>🎞</span>` : `<img src="${esc(m.src)}">`}</div>`).join("")
+    ? `<video src="${m.src}" muted></video><span>🎞</span>` : `<img src="${esc(m.src)}">`}${i === 0 && m.kind === "img" ? "<b>ปก</b>" : ""}</div>`).join("")
     || `<div class="muted small">${note || "ไม่มีรูป — กด 📥 ดึงรูปเพิ่ม หรือ ➕ เพิ่มรูปจากเครื่อง"}</div>`;
   drawFrame(0.6);
 }
@@ -97,6 +174,7 @@ $("imgs").addEventListener("click", (e) => {
   m.on = !m.on;
   if (!media.some(x => x.on)) m.on = true;
   renderImgs();
+  saveSelection();
 });
 $("addFiles").addEventListener("change", async (e) => {
   for (const f of e.target.files) {
@@ -113,23 +191,48 @@ $("addFiles").addEventListener("change", async (e) => {
   e.target.value = "";
   renderImgs();
 });
-$("moreImgs").addEventListener("click", async () => {
-  if (!P) return;
-  if (!/^https?:/.test(P.url || "")) return msg("สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง", "err");
-  $("moreImgs").disabled = true;
-  msg("กำลังเปิดหน้าสินค้าเพื่อดึงรูป…");
+// Open the product page, collect its photos, then auto-pick (or let the user tick)
+async function grabMore() {
+  if (!/^https?:/.test(P.url || "")) return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง" };
   const r = await send({ cmd: "grabUrl", url: P.url });
-  $("moreImgs").disabled = false;
-  if (r?.error || !r?.product?.images?.length) return msg(r?.error || "ไม่เจอรูปเพิ่มในหน้าสินค้า", "err");
-  const all = [...new Set([...(P.images || []), ...r.product.images])];
-  await patchProduct(P.id, { images: all, desc: P.desc || r.product.desc || "" });
+  const got = r?.product?.allImages || r?.product?.images || [];
+  if (r?.error || !got.length) return { error: r?.error || "ไม่เจอรูปในหน้าสินค้า" };
+  await patchProduct(P.id, { imagePool: [...new Set([...(P.imagePool || []), ...got])].slice(0, 30), desc: P.desc || r.product.desc || "" });
   const have = new Set(media.map(m => m.src));
-  const add = r.product.images.filter(u => !have.has(u));
+  const add = got.filter(u => !have.has(u) && !have.has(hiRes(u)));
   const bmps = await Promise.all(add.map(fetchBitmap));
   const { W, H } = dims();
-  bmps.forEach((bmp, i) => { if (bmp) media.push({ src: add[i], kind: "img", bmp, on: true, bg: makeBg(bmp, W, H) }); });
+  let n = 0;
+  bmps.forEach((bmp, i) => {
+    if (!bmp || bmp.width < 150) return;
+    media.push({ src: add[i], kind: "img", bmp, on: false, bg: makeBg(bmp, W, H) }); n++;
+  });
+  if (imgMode() === "auto") return { added: n, ...(await pickSameAsCover(true)) };
   renderImgs();
-  msg(`ได้รูปเพิ่ม ${bmps.filter(Boolean).length} รูป`, "ok");
+  await saveSelection();
+  return { added: n };
+}
+$("moreImgs").addEventListener("click", async () => {
+  if (!P) return;
+  $("moreImgs").disabled = true;
+  msg("กำลังเปิดหน้าสินค้าเพื่อดึงรูป…");
+  const r = await grabMore();
+  $("moreImgs").disabled = false;
+  if (r.error) return msg(r.error, "err");
+  msg(imgMode() === "auto"
+    ? `ดึงมา ${r.added} รูป → เลือกเฉพาะสินค้าเดียวกับปก ${r.picked} รูป (${r.how}) — ไม่ถูกใจ เปลี่ยนเป็นโหมด "ติ๊กเลือกเอง" แล้วกด 📥 ใหม่`
+    : `ดึงมา ${r.added} รูป — คลิกรูปที่ต้องการให้ขึ้น ✓`, "ok");
+});
+// remember image settings
+(async () => {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  if (settings.clipImgMode) $("imgMode").value = settings.clipImgMode;
+  if (settings.clipImgCount) $("imgCount").value = settings.clipImgCount;
+})();
+for (const id of ["imgMode", "imgCount"]) $(id).addEventListener("change", async () => {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  await chrome.storage.local.set({ settings: { ...settings, clipImgMode: $("imgMode").value, clipImgCount: +$("imgCount").value } });
+  if (id === "imgMode" && P) await loadMedia(P);   // manual mode shows every grabbed photo again
 });
 
 // ---------- script editor ----------
@@ -528,6 +631,11 @@ $("auto").addEventListener("click", async () => {
     if (P?.id !== list[n]) await selectProduct(list[n]);
     if (!P) continue;
     const tag = list.length > 1 ? `(${n + 1}/${list.length}) ` : "";
+    if (imgMode() === "auto" && activeMedia().length < imgCount() && /^https?:/.test(P.url || "") && !(P.imagePool || []).length) {
+      msg(tag + "กำลังดึงรูปจากหน้าสินค้า…");
+      const g = await grabMore();
+      if (g.error) notes.push(P.title.slice(0, 30) + ": ดึงรูปเพิ่มไม่ได้ (" + g.error + ")");
+    }
     msg(tag + "AI กำลังเขียนสคริปต์: " + P.title.slice(0, 40));
     const r = await aiScript();
     if (r.error) { S = templateClipScript(P); renderScript(); notes.push(P.title.slice(0, 30) + ": ใช้แม่แบบแทน AI (" + r.error + ")"); }

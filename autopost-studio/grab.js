@@ -65,6 +65,10 @@ function grabProductInPage() {
   };
   [].concat(ld?.image || []).forEach(i => add(typeof i === "string" ? i : i?.url));
   add(meta("og:image"));
+  // Shopee gallery: the thumbnails next to the main photo (small, near the top of the page) = this product's own photos
+  if (site === "Shopee") [...document.images]
+    .filter(i => { const r = i.getBoundingClientRect(); return r.top + scrollY < 950 && r.width >= 40 && /susercontent\.com\/file\//.test(i.currentSrc || i.src); })
+    .forEach(i => add(i.currentSrc || i.src));
   [...document.images]
     .filter(i => i.naturalWidth >= 300 && i.naturalHeight >= 300)
     .filter(i => !/avatar|logo|icon|sprite|emoji/i.test(i.currentSrc || i.src))
@@ -77,7 +81,7 @@ function grabProductInPage() {
 
   return {
     site, title, price, desc, shop: typeof shop === "string" ? shop : "",
-    url: location.href.split("#")[0], images: imgs.slice(0, 9),
+    url: location.href.split("#")[0], images: imgs.slice(0, 9), allImages: imgs.slice(0, 24),
     ok: !!title && !/^(shopee|lazada|tiktok)/i.test(title)
   };
 }
