@@ -328,6 +328,10 @@ $("bClip").addEventListener("click", () => {
 });
 // The clip page (another tab) also edits products: keep this panel in sync
 chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === "local" && ch.queue && JSON.stringify(ch.queue.newValue) !== JSON.stringify(queue)) {
+    queue = ch.queue.newValue || [];
+    renderQueue();
+  }
   if (area !== "local" || !ch.products) return;
   if (JSON.stringify(ch.products.newValue) === JSON.stringify(products)) return;
   products = ch.products.newValue || [];
@@ -389,7 +393,7 @@ function renderCaptions() {
       <textarea>${esc(captions[k])}</textarea>
       <div class="row">
         <button class="sm btn" data-act="copy">📋 คัดลอก</button>
-        <button class="sm" data-act="open">↗️ เปิดหน้าโพสต์</button>
+        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
         <button class="sm" data-act="del" title="ลบแคปชันนี้">🗑</button>
       </div>
     </div>`).join("");
@@ -482,11 +486,11 @@ function renderQueue() {
     <div class="card q ${q.status}" data-id="${q.id}">
       <div class="prod"><img src="${esc(q.image || "icon128.png")}" alt="" style="width:44px;height:44px">
         <div class="grow"><div class="t">${esc(q.title)}</div>
-          <div class="small"><span class="tag">${esc(PLATFORMS[q.platform]?.name || q.platform)}</span>
-            ${q.status === "done" ? "✅ โพสต์แล้ว" : q.status === "due" ? "🔴 ถึงเวลาแล้ว" : "🕒"} ${fmtTime(q.at)}</div></div></div>
+          <div class="small"><span class="tag">${q.clipId ? "🎬 " : ""}${esc(PLATFORMS[q.platform]?.name || CLIP_TARGETS[q.platform]?.name || q.platform)}</span>
+            ${q.status === "done" ? "✅ โพสต์แล้ว" : q.status === "due" ? "🔴 ถึงเวลาแล้ว" : "🕒"} ${fmtTime(q.at)}${q.note ? `<div class="small muted">${esc(q.note)}</div>` : ""}</div></div></div>
       <div class="row">
         <button class="sm btn" data-act="copy">📋 คัดลอก</button>
-        <button class="sm" data-act="open">↗️ เปิดหน้าโพสต์</button>
+        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
         ${q.status !== "done" ? '<button class="sm" data-act="done">✅ โพสต์แล้ว</button>' : ""}
         <button class="sm" data-act="del">🗑</button>
       </div>
@@ -499,6 +503,14 @@ $("qList").addEventListener("click", async (e) => {
   if (!q) return;
   const a = b.dataset.act;
   if (a === "copy") return copy(q.caption, b);
+  if (a === "open" && q.clipId) {
+    b.disabled = true;
+    const r = await send({ cmd: "postClip", id: q.clipId, platform: q.platform });
+    b.disabled = false;
+    if (r?.error) { q.note = r.error; }
+    else if (q.platform === "telegram") { q.status = "done"; q.note = "ส่งเข้ามือถือแล้ว"; }
+    await saveQueue(); return renderQueue();
+  }
   if (a === "open") { await copy(q.caption); return send({ cmd: "openUpload", platform: q.platform }); }
   if (a === "done") q.status = "done";
   if (a === "del") queue = queue.filter(x => x !== q);
@@ -525,9 +537,27 @@ function renderSettings() {
   $("oApi").hidden = !(settings.shopeeAppId && settings.shopeeSecret);
   $("setSecret").value = settings.shopeeSecret || "";
   platChips($("setPlats"), settings.platforms, "sp");
+  $("setTgToken").value = settings.tgToken || "";
+  $("setTgChat").value = settings.tgChat || "";
+  $("tgState").textContent = settings.tgToken && settings.tgChat ? "✅ ตั้งค่าแล้ว" : "";
 }
+$("tgFind").addEventListener("click", async () => {
+  const token = $("setTgToken").value.trim();
+  if (!token) return msg($("tgMsg"), "วาง Bot token ก่อน", "err");
+  try { const c = await tgFindChat(token); $("setTgChat").value = c.id; msg($("tgMsg"), `เจอแล้ว: ${c.name} (${c.id}) → กด 📨 ทดสอบ แล้ว 💾 บันทึก`, "ok"); }
+  catch (e) { msg($("tgMsg"), e.message, "err"); }
+});
+$("tgTest").addEventListener("click", async () => {
+  const token = $("setTgToken").value.trim(), chat = $("setTgChat").value.trim();
+  if (!token || !chat) return msg($("tgMsg"), "ใส่ token และ Chat ID ก่อน", "err");
+  try { await tgCall("sendMessage", new URLSearchParams({ chat_id: chat, text: "✅ AutoPost Studio เชื่อมต่อแล้ว คลิปจะถูกส่งมาที่แชตนี้" }), token); msg($("tgMsg"), "ส่งแล้ว ดูใน Telegram ได้เลย อย่าลืมกด 💾 บันทึก", "ok"); }
+  catch (e) { msg($("tgMsg"), "ส่งไม่สำเร็จ: " + e.message, "err"); }
+});
 $("setSave").addEventListener("click", async () => {
+  const { settings: stored = {} } = await chrome.storage.local.get("settings");
   settings = {
+    ...settings, ...stored,            // keep other stored settings (clip options, TTS model…)
+    tgToken: $("setTgToken").value.trim(), tgChat: $("setTgChat").value.trim(),
     geminiKey: $("setKey").value.trim(), geminiModel: $("setModel").value.trim() || DEFAULTS.geminiModel,
     subId: $("setSub").value.trim(), platforms: chosenPlats("sp"),
     shopeeAppId: $("setAppId").value.trim(), shopeeSecret: $("setSecret").value.trim()

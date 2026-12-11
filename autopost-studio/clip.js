@@ -567,6 +567,7 @@ async function play(record) {
 
 const safeName = (s) => (s || "clip").replace(/[\\/:*?"<>|#\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 let lastUrl = null;
+let lastClipId = null;
 // Thai names fail on some systems ("Invalid filename") → fall back to an ASCII name
 async function saveFile(url, filename, ascii) {
   try { await chrome.downloads.download({ url, filename }); return filename; }
@@ -588,9 +589,59 @@ async function showResult(blob, autoSave) {
   const ups = [["TikTok", "https://www.tiktok.com/tiktokstudio/upload"], ["Reels", "https://www.facebook.com/reels/create"], ["Shopee Video", "https://seller.shopee.co.th/creator-center/video-upload"], ["YouTube", "https://studio.youtube.com/"]];
   $("uploads").innerHTML = ups.map(([n, u]) => `<a class="sm btnlike" target="_blank" href="${u}">↗️ ${n}</a>`).join("");
   if (autoSave) filename = await saveFile(lastUrl, filename, ascii);
-  await patchProduct(P.id, { clip: { at: Date.now(), file: filename, caption: S.caption }, clipScript: S });
+  lastClipId = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  await putClip({ id: lastClipId, productId: P.id, title: P.title, blob, mime: blob.type, caption: S.caption, link: P.link || "", image: P.images?.[0] || "", at: Date.now() });
+  pruneClips().catch(() => {});
+  await patchProduct(P.id, { clip: { at: Date.now(), file: filename, caption: S.caption, clipId: lastClipId }, clipScript: S });
   return filename;
 }
+// ---------- 📤 posting ----------
+$("postFb").addEventListener("click", async () => {
+  if (!lastClipId) return;
+  if (!P.link) msg("⚠️ สินค้านี้ยังไม่มีลิงก์ Affiliate — สร้างลิงก์ในแผง (✍️ → 🔗 Affiliate) ก่อนโพสต์จะได้ค่าคอม", "err");
+  const r = await send({ cmd: "postClip", id: lastClipId, platform: "fbreels" });
+  if (r?.error) msg(r.error, "err");
+});
+$("postTg").addEventListener("click", async () => {
+  if (!lastClipId) return;
+  $("postTg").disabled = true; msg("📱 กำลังส่งคลิปเข้า Telegram…");
+  try { await tgSendClip(await getClip(lastClipId)); msg("✅ ส่งเข้ามือถือแล้ว เปิด Telegram → กดค้างที่คลิป → แชร์ไปแอป Shopee (หรือบันทึกลงเครื่องแล้วอัปโหลดใน Shopee Video)", "ok"); }
+  catch (e) { msg("ส่งไม่สำเร็จ: " + e.message, "err"); }
+  $("postTg").disabled = false;
+});
+// After-clip actions (manual 🎬 and ⚡ auto). n = index in the batch (for queue spacing)
+async function afterClip(n) {
+  const notes = [];
+  if ($("afTg").checked) {
+    try { await tgSendClip(await getClip(lastClipId)); notes.push("📱 ส่งเข้ามือถือแล้ว"); }
+    catch (e) { notes.push("📱 ส่งไม่สำเร็จ: " + e.message); }
+  }
+  if ($("afFb").checked) {
+    const start = Math.max(Date.now(), new Date($("afStart").value).getTime() || Date.now());
+    const at = start + n * Math.max(0, +$("afGap").value || 0) * 60000;
+    const { queue = [] } = await chrome.storage.local.get("queue");
+    queue.push({ id: lastClipId + "f", productId: P.id, title: P.title, image: P.images?.[0] || "", platform: "fbreels",
+      caption: clipPostText({ caption: S.caption, link: P.link }), clipId: lastClipId, at, status: "wait" });
+    await chrome.storage.local.set({ queue });
+    send({ cmd: "queueChanged" });
+    notes.push("📘 เข้าคิว Facebook " + new Date(at).toLocaleString("th-TH", { hour12: false, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }));
+  }
+  if ($("afFb").checked && !P.link) notes.push("⚠️ ยังไม่มีลิงก์ Affiliate");
+  return notes;
+}
+(async () => {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  $("afTg").checked = !!settings.clipAfterTg;
+  $("afFb").checked = !!settings.clipAfterFb;
+  $("afGap").value = settings.clipFbGap ?? 60;
+  const d = new Date(Date.now() + 10 * 60000);
+  $("afStart").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+})();
+for (const id of ["afTg", "afFb", "afGap"]) $(id).addEventListener("change", async () => {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  await chrome.storage.local.set({ settings: { ...settings, clipAfterTg: $("afTg").checked, clipAfterFb: $("afFb").checked, clipFbGap: +$("afGap").value } });
+});
+
 $("copyCap").addEventListener("click", async () => {
   const link = P?.link ? "\n🛒 " + P.link : "";
   await navigator.clipboard.writeText((S.caption || "") + link);
@@ -598,7 +649,7 @@ $("copyCap").addEventListener("click", async () => {
 });
 
 function lock(on) {
-  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs"]) $(id).disabled = on;
+  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs", "postFb", "postTg"]) $(id).disabled = on;
   $("stop").hidden = !on;
   chrome.storage.session.set({ busyUntil: on ? Date.now() + 30 * 60e3 : 0 }).catch(() => {});
 }
@@ -615,7 +666,11 @@ $("make").addEventListener("click", async () => {
     msg("🎬 กำลังอัดคลิป… เปิดแท็บนี้ค้างไว้");
     const blob = await play(true);
     const err = $("msg").className.includes("err");
-    if (blob) { await showResult(blob, false); if (!err) msg("✅ คลิปเสร็จแล้ว กด ⬇️ บันทึกคลิป", "ok"); }
+    if (blob) {
+      await showResult(blob, false);
+      const notes = await afterClip(0);
+      if (!err) msg("✅ คลิปเสร็จแล้ว กด ⬇️ บันทึกคลิป" + (notes.length ? "\n" + notes.join("\n") : ""), "ok");
+    }
     else msg("หยุดแล้ว");
   } catch (e) { msg(e.message, "err"); }
   lock(false); drawFrame(0.6);
@@ -645,6 +700,7 @@ $("auto").addEventListener("click", async () => {
       const blob = await play(true);
       if (!blob) break;
       done.push(await showResult(blob, true));
+      for (const t of await afterClip(done.length - 1)) if (!/แล้ว$|^📘/.test(t)) notes.push(P.title.slice(0, 30) + ": " + t);
     } catch (e) { notes.push(P.title.slice(0, 30) + ": " + e.message); }
     if (n < list.length - 1) await wait(3000);
   }

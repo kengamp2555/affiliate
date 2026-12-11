@@ -1,4 +1,4 @@
-importScripts("update.js", "affiliate.js", "grab.js", "ai.js", "shopee-api.js");
+importScripts("update.js", "affiliate.js", "grab.js", "ai.js", "shopee-api.js", "clips.js", "fbpost.js");
 
 // Toolbar icon opens the side panel
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -65,11 +65,15 @@ async function queueTick() {
     if (q.status === "wait" && q.at <= now) {
       q.status = "due";
       changed = true;
-      const P = PLATFORMS[q.platform] || {};
+      if (q.clipId && q.platform === "telegram") {   // fully automatic: send the clip to the phone
+        try { await postClip(q.clipId, "telegram"); q.status = "done"; q.note = "ส่งเข้ามือถือแล้ว"; continue; }
+        catch (e) { q.note = "ส่งไม่สำเร็จ: " + (e.message || e); }
+      }
+      const P = PLATFORMS[q.platform] || CLIP_TARGETS[q.platform] || {};
       chrome.notifications.create("q:" + q.id, {
         type: "basic", iconUrl: "icon128.png",
         title: `⏰ ถึงเวลาโพสต์ ${P.name || q.platform}`,
-        message: (q.title || "").slice(0, 90) + "\nกดเพื่อเปิดหน้าโพสต์ (แคปชันอยู่ในแผงด้านข้าง)",
+        message: (q.title || "").slice(0, 90) + (q.note ? "\n⚠️ " + q.note : q.clipId ? "\nกดเพื่อเปิดหน้าโพสต์ ระบบจะแนบคลิปและใส่แคปชันให้" : "\nกดเพื่อเปิดหน้าโพสต์ (แคปชันอยู่ในแผงด้านข้าง)"),
         priority: 2, requireInteraction: true
       });
     }
@@ -89,10 +93,36 @@ chrome.notifications.onClicked.addListener(async (id) => {
   if (id.startsWith("q:")) {
     const { queue = [] } = await chrome.storage.local.get("queue");
     const q = queue.find(x => x.id === id.slice(2));
+    if (q?.clipId) return postClip(q.clipId, q.platform).catch(e => chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "โพสต์คลิปไม่สำเร็จ", message: String(e.message || e) }));
     const url = q && PLATFORMS[q.platform]?.upload;
     if (url) chrome.tabs.create({ url });
   }
 });
+
+// ---------- 📤 Post a finished clip (stored in IndexedDB by the clip page) ----------
+async function postClip(id, platform) {
+  const c = await getClip(id);
+  if (!c) throw new Error("ไม่เจอไฟล์คลิปนี้แล้ว (เก็บไว้ 40 คลิปล่าสุด) — ทำคลิปใหม่จากหน้า 🎬");
+  if (platform === "telegram") { await tgSendClip(c); return { ok: true }; }
+  if (platform === "fbreels") return postFacebook(c);
+  throw new Error("ไม่รู้จักแพลตฟอร์ม " + platform);
+}
+async function postFacebook(c) {
+  const tab = await chrome.tabs.create({ url: "https://www.facebook.com/reels/create", active: true });
+  await new Promise((resolve) => {
+    const done = (id, info) => { if (id === tab.id && info.status === "complete") { chrome.tabs.onUpdated.removeListener(done); resolve(); } };
+    chrome.tabs.onUpdated.addListener(done);
+    setTimeout(resolve, 30000);
+  });
+  const buf = new Uint8Array(await c.blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  const mime = c.mime || c.blob.type || "video/mp4";
+  const name = `clip-${c.productId || c.id}.${/mp4/.test(mime) ? "mp4" : "webm"}`;
+  // not awaited: the page script keeps waiting for the description box while the owner clicks "ถัดไป"
+  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fbAttachClipInPage, args: [btoa(bin), mime.split(";")[0], name, clipPostText(c)] }).catch(() => {});
+  return { ok: true, tabId: tab.id };
+}
 
 // ---------- Grab product from the active tab ----------
 async function grabActiveTab() {
@@ -222,6 +252,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     switch (msg.cmd) {
       case "grab": return grabActiveTab();
       case "grabUrl": return grabUrl(msg.url);
+      case "postClip": return postClip(msg.id, msg.platform);
       case "openClip": return chrome.tabs.create({ url: "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "") }).then(() => ({ ok: true }));
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);

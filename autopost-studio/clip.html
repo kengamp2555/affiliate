@@ -77,6 +77,17 @@
     </div>
 
     <div class="card">
+      <b>📤 พอคลิปเสร็จ</b>
+      <label class="check"><input type="checkbox" id="afTg"> 📱 ส่งเข้ามือถือทันที (Telegram → แชร์เข้าแอป Shopee แล้วปักตะกร้า)</label>
+      <label class="check"><input type="checkbox" id="afFb"> 📘 เพิ่มเข้าคิวโพสต์ Facebook Reels</label>
+      <div class="row" id="afFbOpts">
+        <div class="grow"><label>เริ่มโพสต์</label><input type="datetime-local" id="afStart"></div>
+        <div><label>ห่างกัน (นาที)</label><input type="number" id="afGap" value="60" min="0" style="width:80px"></div>
+      </div>
+      <div class="muted small">ถึงเวลาแล้วจะมีแจ้งเตือน กดแล้วระบบเปิด Facebook แนบคลิป + ใส่แคปชันกับลิงก์ให้ คุณแค่ตรวจแล้วกดเผยแพร่ • ตั้งค่า Telegram ที่แผง ⚙️</div>
+    </div>
+
+    <div class="card">
       <b>🎨 หน้าตาคลิป</b>
       <div class="row">
         <div class="grow"><label>ธีมสี</label>
@@ -104,6 +115,10 @@
         <a id="dl" class="btn grow">⬇️ บันทึกคลิป</a>
         <button id="copyCap" class="grow">📋 คัดลอกแคปชัน</button>
       </div>
+      <div class="row">
+        <button id="postFb" class="grow">📘 โพสต์ Facebook Reels</button>
+        <button id="postTg" class="grow">📱 ส่งเข้ามือถือ</button>
+      </div>
       <div class="row" id="uploads"></div>
     </div>
     <div class="muted small center">ระหว่างสร้างคลิปให้เปิดแท็บนี้ค้างไว้ (ถ้าสลับแท็บ ภาพจะค้าง) • คลิปบันทึกไว้ที่ Downloads/AutoPostClips</div>
@@ -111,6 +126,7 @@
 </div>
 
 <script src="ai.js"></script>
+<script src="clips.js"></script>
 <script src="clip.js"></script>
 </body>
 </html>

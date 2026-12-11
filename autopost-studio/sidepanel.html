@@ -183,6 +183,17 @@
   <input id="setSub" placeholder="เช่น tiktok01">
   <label>แพลตฟอร์มเริ่มต้น</label>
   <div id="setPlats" class="chips"></div>
+  <details class="card" id="tgBox">
+    <summary><b>📱 ส่งคลิปเข้ามือถือ (Telegram)</b> <span id="tgState" class="small muted"></span></summary>
+    <ol class="small" style="margin:4px 0;padding-left:18px">
+      <li>ใน Telegram ค้นหา <b>@BotFather</b> → พิมพ์ <code>/newbot</code> → ตั้งชื่อบอท → จะได้ <b>token</b></li>
+      <li>วาง token ด้านล่าง แล้วกดลิงก์บอทที่ BotFather ให้มา → กด <b>Start</b> (หรือพิมพ์ /start)</li>
+      <li>กด 🔍 หาแชตของฉัน → 📨 ทดสอบ → กด 💾 บันทึก</li>
+    </ol>
+    <input id="setTgToken" type="password" placeholder="Bot token เช่น 123456:ABC-…" autocomplete="off">
+    <div class="row"><input id="setTgChat" class="grow" placeholder="Chat ID"><button id="tgFind" class="sm">🔍 หาแชตของฉัน</button><button id="tgTest" class="sm">📨 ทดสอบ</button></div>
+    <div id="tgMsg" class="msg"></div>
+  </details>
   <button id="setSave" class="btn">💾 บันทึก</button>
   <div id="setMsg" class="msg"></div>
   <div class="card" style="margin-top:8px">
@@ -196,6 +207,7 @@
 </section>
 
 <script src="ai.js"></script>
+<script src="clips.js"></script>
 <script src="sidepanel.js"></script>
 </body>
 </html>
