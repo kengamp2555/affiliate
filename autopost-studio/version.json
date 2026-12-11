@@ -1,5 +1,5 @@
 {
-  "version": "0.5.1",
+  "version": "0.5.2",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "แก้: ค้นใน Shopee Affiliate อ่านได้หลายหน้าแล้ว (กดเลขหน้าให้เอง) และรูปสินค้าไม่เป็นกรอบโปรโมชันแล้ว • มีปุ่ม 🐞 คัดลอกข้อมูลดีบัก"
+  "notes": "กด 🔄 แล้วอัปเดตทันที (ต้องรันคำสั่งติดตั้งตัวอัปเดตใหม่อีก 1 ครั้ง) • ตัวอัปเดตไม่ติดแคชของ GitHub แล้ว"
 }

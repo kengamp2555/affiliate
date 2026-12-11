@@ -59,13 +59,17 @@ document.querySelectorAll("nav button").forEach(b => b.addEventListener("click",
   };
   chrome.storage.local.get("update").then(({ update }) => show(update));
   $("uCheck").addEventListener("click", async () => {
-    send({ cmd: "reloadIfChanged" });   // files already replaced by the Mac updater → reload now
     $("uCheck").disabled = true;
-    $("uStatus").textContent = "กำลังเช็ค…";
+    $("uStatus").textContent = "กำลังเช็กและอัปเดต…";
+    const u = await send({ cmd: "updateNow" });
+    if (u.reloading) { $("uStatus").textContent = `⬇️ ได้ v${u.version} แล้ว กำลังรีโหลด…`; return; }
     const upd = await send({ cmd: "checkUpdate" });
     $("uCheck").disabled = false;
     show(upd);
-    $("uStatus").textContent = upd ? `🔔 มีเวอร์ชันใหม่ ${upd.version}` : `ใช้เวอร์ชันล่าสุดอยู่แล้ว ✓ (v${VER})`;
+    $("uStatus").textContent = u.host
+      ? `ใช้เวอร์ชันล่าสุดอยู่แล้ว ✓ (v${VER})`
+      : upd ? `🔔 มีเวอร์ชันใหม่ ${upd.version} • ติดตั้งตัวอัปเดตบน Mac (คำสั่งใน README) เพื่อให้ 🔄 อัปเดตให้ทันที`
+            : `ใช้เวอร์ชันล่าสุดอยู่แล้ว ✓ (v${VER})`;
   });
 })();
 

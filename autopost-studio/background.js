@@ -22,6 +22,24 @@ chrome.alarms.onAlarm.addListener(a => {
   if (a.name === "tick") { queueTick(); checkUpdate(); reloadIfFilesChanged(); }
 });
 
+// ---------- 🔄 Update now: ask the Mac helper (Native Messaging host, installed by tools/mac-install.sh)
+// to download the latest version, then reload if the files changed.
+async function updateNow() {
+  let host = null;
+  try {
+    host = await chrome.runtime.sendNativeMessage("com.kengamp.autopost", { cmd: "update" });
+  } catch (e) {
+    host = { error: String(e?.message || e) };
+  }
+  const disk = host?.version || "";
+  if (disk && disk !== VER) {
+    await chrome.storage.session.set({ busyUntil: 0 });
+    setTimeout(reloadIfFilesChanged, 300);       // let the side panel get the answer first
+    return { reloading: true, version: disk };
+  }
+  return { host: !host?.error, version: disk || VER, error: host?.error };
+}
+
 // ---------- Auto-reload: the Mac updater (tools/mac-install.sh) replaces the files on disk;
 // when manifest.json on disk has a different version than the running one, reload ourselves.
 async function reloadIfFilesChanged() {
@@ -183,7 +201,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "write": return writeCaptions(msg.product, msg.opts);
       case "template": return { text: templateCaption(msg.product, msg.platform, msg.link) };
       case "checkUpdate": return checkUpdate(true);
-      case "reloadIfChanged": await reloadIfFilesChanged(); return { ok: true };
+      case "updateNow": return updateNow();
       case "queueChanged": {
         const { queue = [] } = await chrome.storage.local.get("queue");
         updateBadge(queue);

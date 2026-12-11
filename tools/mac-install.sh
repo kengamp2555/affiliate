@@ -1,44 +1,30 @@
 #!/bin/bash
-# AutoPost Studio — ติดตั้งตัวอัปเดตอัตโนมัติบน Mac (รันครั้งเดียว)
+# AutoPost Studio — ติดตั้งตัวอัปเดตอัตโนมัติบน Mac (รันครั้งเดียว · รันซ้ำได้ ไม่เสียข้อมูล)
 #   curl -fsSL https://raw.githubusercontent.com/kengamp2555/affiliate/main/tools/mac-install.sh | bash
 # ทำอะไร:
 #   1) โหลด extension ล่าสุดไว้ที่ ~/AutoPostStudio
 #   2) ตั้งงานเบื้องหลัง (launchd) เช็ก GitHub ทุก 5 นาที ถ้ามีเวอร์ชันใหม่จะโหลดมาแตกทับให้เอง
-#      แล้ว extension จะรีโหลดตัวเองภายใน ~1 นาที
+#   3) ลงทะเบียนตัวช่วยกับ Chrome ให้ปุ่ม 🔄 ในแผงสั่งอัปเดตได้ทันที
 # ถอนการติดตั้ง:
 #   launchctl unload ~/Library/LaunchAgents/com.kengamp.autopost-update.plist
 #   rm ~/Library/LaunchAgents/com.kengamp.autopost-update.plist
+#   rm "~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kengamp.autopost.json"
 set -e
 DIR="$HOME/AutoPostStudio"
+REPO="kengamp2555/affiliate"
+EXT_ID="khcmfpfabeagmimodmojkdmdfekpeljg"
 LABEL="com.kengamp.autopost-update"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 mkdir -p "$DIR" "$HOME/Library/LaunchAgents"
 
-# --- the updater (runs every 5 minutes) ---
-cat > "$DIR/.update.sh" <<'EOS'
-#!/bin/bash
-DIR="$HOME/AutoPostStudio"
-BASE="https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio"
-ver() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -1; }
-remote=$(curl -fsSL "$BASE/version.json?t=$(date +%s)" 2>/dev/null | ver)
-current=$(ver 2>/dev/null < "$DIR/manifest.json")
-[ -n "$remote" ] || exit 0
-[ "$remote" = "$current" ] && exit 0
-tmp=$(mktemp -d)
-if curl -fsSL "$BASE/autopost-studio.zip?t=$(date +%s)" -o "$tmp/a.zip" \
-   && unzip -qo "$tmp/a.zip" -d "$tmp/x" \
-   && [ "$(ver < "$tmp/x/manifest.json")" = "$remote" ]; then
-  # copy everything, manifest.json last (the extension reloads when it sees the new version)
-  mv "$tmp/x/manifest.json" "$tmp/manifest.json"
-  cp -R "$tmp/x/." "$DIR/"
-  cp "$tmp/manifest.json" "$DIR/manifest.json"
-  echo "$(date '+%F %T') ${current:-none} -> $remote" >> "$DIR/.update.log"
-fi
-rm -rf "$tmp"
-EOS
-chmod +x "$DIR/.update.sh"
+sha=$(curl -fsS -m 15 -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/$REPO/commits/main" 2>/dev/null || true)
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha="main"
+for f in update.sh host.sh; do
+  curl -fsSL "https://raw.githubusercontent.com/$REPO/$sha/tools/$f" -o "$DIR/.$f"
+  chmod +x "$DIR/.$f"
+done
 
-# --- launchd job ---
+# --- launchd job: every 5 minutes ---
 cat > "$PLIST" <<EOP
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -52,13 +38,29 @@ EOP
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
 
+# --- Native Messaging host for the 🔄 button (Chrome and Chrome-based browsers) ---
+for d in "Google/Chrome" "Google/Chrome Beta" "Chromium" "Microsoft Edge" "BraveSoftware/Brave-Browser"; do
+  base="$HOME/Library/Application Support/$d"
+  [ -d "$base" ] || continue
+  mkdir -p "$base/NativeMessagingHosts"
+  cat > "$base/NativeMessagingHosts/com.kengamp.autopost.json" <<EOJ
+{
+  "name": "com.kengamp.autopost",
+  "description": "AutoPost Studio updater",
+  "path": "$DIR/.host.sh",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://$EXT_ID/"]
+}
+EOJ
+done
+
 # first download now
-/bin/bash "$DIR/.update.sh"
-v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$DIR/manifest.json" | head -1)
+v=$(/bin/bash "$DIR/.update.sh" | tail -1)
 echo ""
 echo "✅ ติดตั้งแล้ว: AutoPost Studio v$v อยู่ที่ $DIR"
-echo "   ตัวอัปเดตจะเช็ก GitHub ทุก 5 นาที (ประวัติ: $DIR/.update.log)"
+echo "   อัปเดตเองทุก 5 นาที และกด 🔄 ในแผงเพื่ออัปเดตทันที (ประวัติ: $DIR/.update.log)"
 echo ""
-echo "ขั้นต่อไป (ครั้งเดียว): Chrome → chrome://extensions → ลบ AutoPost Studio ตัวเก่า (ถ้ามี)"
+echo "ถ้ายังไม่ได้ติดตั้งใน Chrome: chrome://extensions → ลบ AutoPost Studio ตัวเก่า (ถ้ามี)"
 echo "→ Load unpacked → เลือกโฟลเดอร์ AutoPostStudio ที่เปิดขึ้นมา"
+echo "ถ้าติดตั้งแล้ว: กด ↻ ที่ AutoPost Studio ใน chrome://extensions 1 ครั้ง"
 open "$DIR"
