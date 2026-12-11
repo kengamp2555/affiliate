@@ -10,7 +10,7 @@ async function copy(text, btn) {
   if (btn) { const t = btn.textContent; btn.textContent = "✓ คัดลอกแล้ว"; setTimeout(() => (btn.textContent = t), 1200); }
 }
 
-const DEFAULTS = { geminiKey: "", geminiModel: "gemini-2.5-flash", subId: "", platforms: ["tiktok", "shopee", "facebook"] };
+const DEFAULTS = { geminiKey: "", geminiModel: DEFAULT_MODEL, subId: "", platforms: ["tiktok", "shopee", "facebook"] };
 let settings = { ...DEFAULTS };
 let products = [];
 let queue = [];
@@ -20,6 +20,7 @@ let captions = {};    // platform -> text (current product)
 async function load() {
   const s = await chrome.storage.local.get(["settings", "products", "queue", "currentId"]);
   settings = { ...DEFAULTS, ...(s.settings || {}) };
+  if (RETIRED_MODELS.includes(settings.geminiModel)) settings.geminiModel = DEFAULT_MODEL;
   products = s.products || [];
   queue = s.queue || [];
   current = products.find(p => p.id === s.currentId) || null;

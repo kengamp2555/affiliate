@@ -1,4 +1,6 @@
 // AI caption writer (runs in the background service worker). Uses Google Gemini API.
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const RETIRED_MODELS = ["gemini-2.5-flash"];
 const PLATFORMS = {
   tiktok:    { name: "TikTok",          max: 2200, tags: "3-5",  style: "สั้น กระชับ ขึ้นต้นด้วย hook แรงๆ 1 บรรทัด ภาษาพูดวัยรุ่น ชวนกดตะกร้า", upload: "https://www.tiktok.com/tiktokstudio/upload" },
   shopee:    { name: "Shopee Video",    max: 150,  tags: "2-4",  style: "สั้นมาก ไม่เกิน 150 ตัวอักษรรวมแฮชแท็ก บอกจุดเด่น 1 ข้อ ชวนกดตะกร้า", upload: "https://seller.shopee.co.th/creator-center/video-upload" },
@@ -34,7 +36,8 @@ async function writeCaptions(product, opts) {
   const { settings = {} } = await chrome.storage.local.get("settings");
   const key = (settings.geminiKey || "").trim();
   if (!key) return { error: "ยังไม่ได้ใส่ Gemini API key (แท็บ ⚙️ ตั้งค่า)" };
-  const model = (settings.geminiModel || "gemini-2.5-flash").trim();
+  let model = (settings.geminiModel || DEFAULT_MODEL).trim();
+  if (RETIRED_MODELS.includes(model)) model = DEFAULT_MODEL;
 
   const plats = opts.platforms.filter(p => PLATFORMS[p]);
   const spec = plats.map(p => {
@@ -67,10 +70,9 @@ ${spec}
     if (img) parts.push(img);
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  let r, j;
-  try {
-    r = await fetch(url, {
+  const call = async (m) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
+    const r = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
@@ -78,10 +80,22 @@ ${spec}
         generationConfig: { temperature: 0.9, responseMimeType: "application/json" }
       })
     });
-    j = await r.json();
+    return { r, j: await r.json().catch(() => ({})) };
+  };
+  let r, j;
+  try {
+    ({ r, j } = await call(model));
+    // Model retired → Google's error names the replacement ("use models/xxx"): switch to it and remember
+    const suggested = r.status === 404 && /models\/([\w.-]+)/.exec((j?.error?.message || "").split(/use /i)[1] || "");
+    if (suggested && suggested[1] !== model) {
+      model = suggested[1];
+      ({ r, j } = await call(model));
+      if (r.ok) await chrome.storage.local.set({ settings: { ...settings, geminiModel: model } });
+    }
   } catch (e) {
     return { error: "เชื่อมต่อ Gemini ไม่ได้: " + (e.message || e) };
   }
+  if (r.status === 429) return { error: "โควตา Gemini ฟรีเต็มชั่วคราว รอสัก 1 นาทีแล้วกดใหม่" };
   if (!r.ok) return { error: `Gemini ตอบ ${r.status}: ${j?.error?.message || ""}` };
   const raw = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
   let out;

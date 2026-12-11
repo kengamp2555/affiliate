@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "เวอร์ชันแรก: ดึงสินค้า, AI เขียนแคปชัน (Gemini), ลิงก์ Shopee Affiliate, คิวตั้งเวลาโพสต์"
+  "notes": "แก้ Gemini ตอบ 404: เปลี่ยนรุ่นเป็น gemini-3.5-flash-lite และสลับไปรุ่นที่ Google แนะนำให้อัตโนมัติ"
 }
