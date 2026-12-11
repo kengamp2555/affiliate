@@ -154,3 +154,133 @@ async function readAffOffersInPage(scrolls) {
   }
   return { hooked: !!window.__apsHooked, items: Object.values(window.__apsOffers || {}) };
 }
+
+// Runs in the MAIN world of affiliate.shopee.co.th/offer/product_offer.
+// Types the keyword into the page's own search box, presses ค้นหา, then reads the product cards
+// (commission %, price, sold) page by page using the page's pagination. Optionally clicks
+// "เอา ลิงก์" on each card to read the affiliate link from the popup.
+async function affSearchInPage(keyword, pages, getLinks) {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const vis = (el) => el && el.offsetParent !== null;
+  const setVal = (el, v) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const btnByText = (re, root) => [...(root || document).querySelectorAll("button, [role=button], a")]
+    .find(b => vis(b) && re.test((b.innerText || "").replace(/\s/g, "")));
+  const num = (s, unit) => {
+    let n = parseFloat(String(s).replace(/,/g, ""));
+    if (isNaN(n)) return 0;
+    n *= { "พัน": 1e3, "หมื่น": 1e4, "แสน": 1e5, "ล้าน": 1e6, k: 1e3, K: 1e3, m: 1e6, M: 1e6 }[unit] || 1;
+    return Math.round(n);
+  };
+  const norm = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  // Cards = the smallest box around each "อัตราค่าคอมมิชชั่น" label that also holds an image and a price
+  function cards() {
+    const labels = [...document.querySelectorAll("div, span, p")]
+      .filter(el => el.children.length === 0 && /อัตราค่าคอม|commission rate/i.test(el.textContent));
+    const out = [];
+    for (const l of labels) {
+      let c = l;
+      for (let i = 0; i < 8 && c && !(c.querySelector("img") && /฿/.test(c.innerText || "")); i++) c = c.parentElement;
+      if (c && !out.includes(c)) out.push(c);
+    }
+    return out;
+  }
+  const signature = () => cards().slice(0, 3).map(c => (c.innerText || "").slice(0, 40)).join("|");
+  async function waitChange(before, ms) {
+    for (let t = 0; t < ms; t += 300) {
+      await sleep(300);
+      const s = signature();
+      if (s && s !== before) { await sleep(600); return true; }
+    }
+    return false;
+  }
+  const hook = Object.values(window.__apsOffers || {});
+  function readCard(c) {
+    const text = c.innerText || "";
+    const lines = text.split("\n").map(s => s.trim()).filter(Boolean);
+    const rate = /อัตราค่าคอม[^\d]*([\d.]+)\s*%/.exec(text) || /commission rate[^\d]*([\d.]+)\s*%/i.exec(text);
+    const price = /฿\s*([\d,]+(?:\.\d+)?)/.exec(text);
+    const sold = /ขายได้\s*([\d.,]+)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/i.exec(text) || /([\d.,]+)\s*(k|m)?\+?\s*sold/i.exec(text);
+    const title = lines.filter(l => !/฿|อัตราค่าคอม|ขายได้|EXTRA\s*COMM|เอา\s*ลิงก์|^ลด$|^\d+%$|^mall$|ร้านแนะนำ|commission|sold|get link/i.test(l))
+      .sort((a, b) => b.length - a.length)[0] || "";
+    const img = [...c.querySelectorAll("img")].sort((a, b) => (b.naturalWidth || 0) - (a.naturalWidth || 0))[0];
+    const r = rate ? parseFloat(rate[1]) : 0;
+    const p = price ? parseFloat(price[1].replace(/,/g, "")) : 0;
+    // Match the page's own data (caught by aff-hook.js) by name → item id → product URL
+    const t = norm(title);
+    const h = t && hook.find(x => norm(x.title) === t || (t.length > 15 && norm(x.title).startsWith(t.slice(0, 30))));
+    return {
+      site: "Shopee", title, price: p ? String(p) : "",
+      sold: sold ? num(sold[1], sold[2]) : 0, rating: h?.rating || 0,
+      commRate: r, commission: p && r ? +(p * r / 100).toFixed(2) : 0,
+      extra: /EXTRA\s*COMM/i.test(text),
+      images: img ? [img.currentSrc || img.src] : (h?.images || []),
+      url: h?.url || "", link: h?.link || "", _card: c
+    };
+  }
+  async function linkFor(c) {
+    const b = btnByText(/^เอาลิงก์$|^getlink$/i, c);
+    if (!b) return "";
+    b.click();
+    let link = "";
+    for (let t = 0; t < 8000 && !link; t += 300) {
+      await sleep(300);
+      // Any visible popup (not its close button) that shows an s.shopee.co.th link
+      const boxes = [...document.querySelectorAll(".ant-modal, .ant-modal-content, [role=dialog], [class*=modal], [class*=Modal], [class*=popup], [class*=drawer]")]
+        .filter(el => vis(el) && !/close/i.test(el.className || ""));
+      for (const box of boxes) {
+        const vals = [...box.querySelectorAll("textarea, input")].map(i => i.value).concat(box.innerText || "");
+        for (const v of vals) { const m = /https?:\/\/(?:s\.shopee\.co\.th|shope\.ee)\/[\w-]+/.exec(v || ""); if (m) { link = m[0]; break; } }
+        if (link) break;
+      }
+    }
+    const close = [...document.querySelectorAll(".ant-modal-close, [aria-label=Close], [aria-label=close]")].filter(vis).pop();
+    if (close) close.click(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await sleep(400);
+    return link;
+  }
+
+  // 1) Search
+  if (keyword != null) {
+    const input = [...document.querySelectorAll("input")].find(i => vis(i) && /ค้นหา|search/i.test(i.placeholder || ""));
+    if (!input) return { error: "หาช่องค้นหาในหน้า Shopee Affiliate ไม่เจอ" };
+    const before = signature();
+    input.focus();
+    setVal(input, keyword);
+    await sleep(200);
+    const go = btnByText(/^ค้นหา$|^search$/i);
+    if (go) go.click();
+    else input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+    await waitChange(before, 10000);
+  }
+  for (let t = 0; t < 10000 && !cards().length; t += 300) await sleep(300);
+  if (!cards().length) return { error: "ไม่เจอการ์ดสินค้าในหน้านี้ (ลองคำค้นอื่น)" };
+
+  // 2) Read N pages
+  const items = new Map();
+  let read = 0;
+  for (let pg = 0; pg < Math.max(1, pages || 1); pg++) {
+    for (const c of cards()) {
+      const it = readCard(c);
+      if (!it.title) continue;
+      if (getLinks && !it.link) it.link = await linkFor(c);
+      delete it._card;
+      if (!it.url) it.url = it.link || "aff:" + it.title;
+      items.set(it.url, it);
+    }
+    read++;
+    if (pg === (pages || 1) - 1) break;
+    const next = document.querySelector(".ant-pagination-next:not(.ant-pagination-disabled), [class*=pagination] [class*=next]:not([class*=disabled]):not([disabled])")
+      || [...document.querySelectorAll("[class*=pagination] button, [class*=pagination] li")].filter(el => vis(el) && !el.disabled && !el.closest("[class*=disabled], [aria-disabled=true]")).pop();
+    if (!next || next.getAttribute("aria-disabled") === "true" || next.disabled) break;
+    const before = signature();
+    (next.querySelector("button, a") || next).click();
+    if (!(await waitChange(before, 10000))) break;
+    window.scrollTo(0, 0);
+  }
+  return { items: [...items.values()], pagesRead: read };
+}

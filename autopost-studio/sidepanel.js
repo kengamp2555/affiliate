@@ -158,7 +158,7 @@ function renderHot() {
       <input type="checkbox" class="pick" ${hotPicked.has(i.url) ? "checked" : ""} ${sameUrl(i.url) ? "disabled" : ""}>
       <img src="${esc(i.images[0] || "icon128.png")}" alt="">
       <div class="grow"><div class="t">${n + 1}. ${esc(i.title)}</div>
-        <div class="small">${i.price ? "฿" + esc(i.price) + " · " : ""}${i.commRate ? `<span class="comm">💰 ${i.commRate}%${i.commission ? " ≈฿" + i.commission : ""}</span> · ` : ""}<span class="sold">${i.sold ? "ขายแล้ว " + fmtSold(i.sold) : "ไม่มียอดขาย"}</span>${i.rating ? " · ⭐" + i.rating : ""}${sameUrl(i.url) ? " · มีในคลังแล้ว" : ""}</div></div>
+        <div class="small">${i.price ? "฿" + esc(i.price) + " · " : ""}${i.extra ? '<span class="tag">EXTRA</span> ' : ""}${i.commRate ? `<span class="comm">💰 ${i.commRate}%${i.commission ? " ≈฿" + i.commission : ""}</span> · ` : ""}<span class="sold">${i.sold ? "ขายแล้ว " + fmtSold(i.sold) : "ไม่มียอดขาย"}</span>${i.rating ? " · ⭐" + i.rating : ""}${sameUrl(i.url) ? " · มีในคลังแล้ว" : ""}</div></div>
     </label>`).join("") || (hotItems.length ? '<div class="muted center small">ไม่มีสินค้าตรงเงื่อนไข ลองลดยอดขายขั้นต่ำ</div>' : "");
 }
 $("hScan").addEventListener("click", async () => {
@@ -198,9 +198,26 @@ async function offerSearch(page) {
   msg($("hMsg"), `หน้า ${page}: เจอ ${r.items.length} สินค้า (รวม ${hotItems.length}) • ลิงก์ Affiliate มาพร้อมแล้ว`, "ok");
   renderHot();
 }
-$("oSearch").addEventListener("click", () => offerSearch(1));
+$("oApiSearch").addEventListener("click", () => offerSearch(1));
 $("oMore").addEventListener("click", () => offerSearch(oPage + 1));
-$("oKey").addEventListener("keydown", (e) => { if (e.key === "Enter") offerSearch(1); });
+$("oKey").addEventListener("keydown", (e) => { if (e.key === "Enter") affPortalSearch(); });
+$("oSearch").addEventListener("click", affPortalSearch);
+async function affPortalSearch() {
+  const kw = $("oKey").value.trim();
+  if (!kw) return msg($("hMsg"), "พิมพ์ชื่อสินค้าก่อน", "err");
+  const pages = +$("oPages").value, links = $("oLinks").checked;
+  $("oSearch").disabled = true;
+  msg($("hMsg"), `กำลังค้น "${kw}" ในหน้า Shopee Affiliate (${pages} หน้า${links ? " + เอาลิงก์" : ""})… อย่าปิดแท็บนั้นระหว่างทำงาน`);
+  const r = await send({ cmd: "affSearch", keyword: kw, pages, getLinks: links });
+  $("oSearch").disabled = false;
+  if (r.error) return msg($("hMsg"), r.error, "err");
+  hotItems = [];
+  mergeHot(r.items);
+  $("hSort").value = "score";
+  const withLink = r.items.filter(i => i.link).length;
+  msg($("hMsg"), `"${kw}": อ่าน ${r.pagesRead} หน้า เจอ ${r.items.length} สินค้า${withLink ? ` (มีลิงก์ ${withLink})` : ""} • เรียงตามความคุ้ม เปลี่ยนการเรียงได้ด้านล่าง`, "ok");
+  renderHot();
+}
 $("hList").addEventListener("change", (e) => {
   const u = e.target.closest("[data-url]")?.dataset.url;
   if (!u) return;
@@ -238,7 +255,7 @@ $("bRun").addEventListener("click", async () => {
     const p = list[n];
     const head = `(${n + 1}/${list.length}) ${p.title.slice(0, 40)}… `;
     if ($("bSkip").checked && Object.keys(p.captions || {}).length) { skipped++; continue; }
-    if ($("bAff").checked && p.site === "Shopee" && !p.link) {
+    if ($("bAff").checked && p.site === "Shopee" && !p.link && /^https?:/.test(p.url)) {
       msg($("bMsg"), head + "🔗 สร้างลิงก์ Affiliate");
       const a = await send({ cmd: "aff", url: p.url, subId: settings.subId });
       if (a.link) p.link = a.link;
@@ -274,7 +291,7 @@ $("pList").addEventListener("click", async (e) => {
     await chrome.storage.local.set({ currentId: p.id });
     showTab("write");
   } else if (b.dataset.act === "open") {
-    chrome.tabs.create({ url: p.url });
+    chrome.tabs.create({ url: /^https?:/.test(p.url) ? p.url : (p.link || "https://shopee.co.th/search?keyword=" + encodeURIComponent(p.title)) });
   } else if (b.dataset.act === "del") {
     if (!confirm("ลบสินค้านี้?")) return;
     products = products.filter(x => x !== p);
@@ -322,7 +339,7 @@ function renderWrite() {
   $("wProduct").innerHTML = `<div class="prod"><img src="${esc(p.images?.[0] || "icon128.png")}" alt="">
     <div><div class="t">${esc(p.title)}</div><div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}${esc(p.site)}</div></div></div>`;
   $("wLink").value = p.link || "";
-  $("wAff").hidden = p.site !== "Shopee";
+  $("wAff").hidden = p.site !== "Shopee" || !/^https?:/.test(p.url);
   if (!document.querySelector('input[name="wp"]')) platChips($("wPlats"), settings.platforms, "wp");
   captions = { ...(p.captions || {}) };
   renderCaptions();
@@ -471,6 +488,7 @@ function renderSettings() {
   $("setModel").value = settings.geminiModel;
   $("setSub").value = settings.subId;
   $("setAppId").value = settings.shopeeAppId || "";
+  $("oApi").hidden = !(settings.shopeeAppId && settings.shopeeSecret);
   $("setSecret").value = settings.shopeeSecret || "";
   platChips($("setPlats"), settings.platforms, "sp");
 }

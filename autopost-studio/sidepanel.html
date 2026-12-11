@@ -36,22 +36,25 @@
   <details id="hot" class="card">
     <summary><b>🔥 หาสินค้าขายดี / ค่าคอมสูง</b></summary>
     <div class="card" style="background:#faf5ff">
-      <b>💰 ค้นด้วย Shopee Affiliate API</b>
+      <b>💰 ค้นสินค้าใน Shopee Affiliate</b>
+      <input id="oKey" placeholder="พิมพ์ชื่อสินค้า เช่น แก้วเก็บความเย็น (Enter)">
       <div class="row">
-        <input id="oKey" class="grow" placeholder="คำค้น เช่น แก้วเก็บความเย็น (เว้นว่าง = ทุกสินค้า)">
+        <div class="grow"><label>อ่านกี่หน้า</label>
+          <select id="oPages"><option value="1">1 หน้า</option><option value="2">2 หน้า</option><option value="3" selected>3 หน้า</option><option value="5">5 หน้า</option><option value="10">10 หน้า</option></select></div>
+        <button id="oSearch" class="btn">🔎 ค้นหา</button>
       </div>
-      <div class="row">
-        <select id="oSort" class="grow">
-          <option value="commission">💰 ค่าคอมสูงสุด</option>
-          <option value="sold">🔥 ขายดีสุด</option>
-          <option value="relevance">🎯 ตรงคำค้นที่สุด</option>
-          <option value="priceAsc">ราคาต่ำ → สูง</option>
-          <option value="priceDesc">ราคาสูง → ต่ำ</option>
-        </select>
-        <button id="oSearch" class="btn">ค้นหา</button>
-        <button id="oMore" class="sm" hidden>หน้าถัดไป</button>
+      <label class="check"><input type="checkbox" id="oLinks"> กด "เอา ลิงก์" ให้ทุกชิ้นด้วย (ช้ากว่า)</label>
+      <div class="muted small">ระบบจะเปิดหน้า affiliate.shopee.co.th → ข้อเสนอ ผลิตภัณฑ์ กรอกคำค้นแล้วกดค้นหาให้ อ่านค่าคอม/ราคา/ยอดขาย แล้วกดไปหน้าถัดไปเอง</div>
+      <div id="oApi" hidden>
+        <div class="row">
+          <select id="oSort" class="grow">
+            <option value="commission">💰 ค่าคอมสูงสุด</option><option value="sold">🔥 ขายดีสุด</option>
+            <option value="relevance">🎯 ตรงคำค้นที่สุด</option><option value="priceAsc">ราคาต่ำ → สูง</option><option value="priceDesc">ราคาสูง → ต่ำ</option>
+          </select>
+          <button id="oApiSearch" class="sm">ค้นด้วย API</button>
+          <button id="oMore" class="sm" hidden>หน้าถัดไป</button>
+        </div>
       </div>
-      <div class="muted small">ต้องใส่ AppID / Secret ในแท็บ ⚙️ • ไม่มี API? เปิดหน้า affiliate.shopee.co.th → ข้อเสนอสินค้า แล้วใช้ปุ่ม 🔎 สแกนหน้านี้ ด้านล่างแทน</div>
     </div>
     <div class="muted small">หรือเปิดหน้าค้นหา / หมวดหมู่ / ร้านค้า ของ Shopee, Lazada, TikTok Shop หรือหน้าข้อเสนอสินค้าของ Shopee Affiliate แล้วกดสแกน</div>
     <div class="row">
