@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "ใหม่: 🔥 คัดสินค้าขายดีจากหน้ารายการ (เรียงตามยอดขาย กรองราคา) และ ⚡ สร้างลิงก์ Affiliate + เขียนแคปชันทีละหลายสินค้า"
+  "notes": "ใหม่: 💰 หาสินค้าค่าคอมสูง — ค้นผ่าน Shopee Affiliate API หรือสแกนหน้าข้อเสนอสินค้าใน affiliate.shopee.co.th, เรียงตามค่าคอม %/บาท/ความคุ้ม"
 }

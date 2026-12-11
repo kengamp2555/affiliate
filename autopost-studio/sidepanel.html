@@ -34,8 +34,26 @@
   <div id="grabMsg" class="msg"></div>
 
   <details id="hot" class="card">
-    <summary><b>🔥 คัดสินค้าขายดีจากหน้ารายการ</b></summary>
-    <div class="muted small">เปิดหน้าค้นหา / หมวดหมู่ / ร้านค้า / Flash Sale ของ Shopee, Lazada หรือ TikTok Shop แล้วกดสแกน</div>
+    <summary><b>🔥 หาสินค้าขายดี / ค่าคอมสูง</b></summary>
+    <div class="card" style="background:#faf5ff">
+      <b>💰 ค้นด้วย Shopee Affiliate API</b>
+      <div class="row">
+        <input id="oKey" class="grow" placeholder="คำค้น เช่น แก้วเก็บความเย็น (เว้นว่าง = ทุกสินค้า)">
+      </div>
+      <div class="row">
+        <select id="oSort" class="grow">
+          <option value="commission">💰 ค่าคอมสูงสุด</option>
+          <option value="sold">🔥 ขายดีสุด</option>
+          <option value="relevance">🎯 ตรงคำค้นที่สุด</option>
+          <option value="priceAsc">ราคาต่ำ → สูง</option>
+          <option value="priceDesc">ราคาสูง → ต่ำ</option>
+        </select>
+        <button id="oSearch" class="btn">ค้นหา</button>
+        <button id="oMore" class="sm" hidden>หน้าถัดไป</button>
+      </div>
+      <div class="muted small">ต้องใส่ AppID / Secret ในแท็บ ⚙️ • ไม่มี API? เปิดหน้า affiliate.shopee.co.th → ข้อเสนอสินค้า แล้วใช้ปุ่ม 🔎 สแกนหน้านี้ ด้านล่างแทน</div>
+    </div>
+    <div class="muted small">หรือเปิดหน้าค้นหา / หมวดหมู่ / ร้านค้า ของ Shopee, Lazada, TikTok Shop หรือหน้าข้อเสนอสินค้าของ Shopee Affiliate แล้วกดสแกน</div>
     <div class="row">
       <div class="grow"><label>เลื่อนหน้าโหลดเพิ่ม</label>
         <select id="hScroll"><option value="0">ไม่เลื่อน</option><option value="4" selected>4 ครั้ง</option><option value="10">10 ครั้ง</option><option value="20">20 ครั้ง</option></select>
@@ -43,11 +61,19 @@
       <button id="hScan" class="btn">🔎 สแกนหน้านี้</button>
     </div>
     <div class="row">
-      <div class="grow"><label>ขายแล้วอย่างน้อย</label><input type="number" id="hMinSold" value="100" min="0"></div>
+      <div class="grow"><label>ขายแล้ว ≥</label><input type="number" id="hMinSold" value="0" min="0"></div>
+      <div class="grow"><label>ค่าคอม ≥ %</label><input type="number" id="hMinComm" value="0" min="0" step="0.5"></div>
       <div class="grow"><label>ราคา ฿</label>
         <div class="row"><input type="number" id="hMinP" placeholder="ต่ำสุด"><input type="number" id="hMaxP" placeholder="สูงสุด"></div></div>
     </div>
     <div id="hMsg" class="msg"></div>
+    <div class="row"><label style="margin:0">เรียงตาม</label>
+      <select id="hSort" class="grow">
+        <option value="score">⭐ คุ้มสุด (ค่าคอม ฿ × ยอดขาย)</option>
+        <option value="comm">💰 ค่าคอม ฿ ต่อชิ้น</option>
+        <option value="rate">💰 ค่าคอม %</option>
+        <option value="sold">🔥 ขายดีสุด</option>
+      </select></div>
     <div id="hBar" class="row between" hidden>
       <label class="check"><input type="checkbox" id="hAll"> เลือกทั้งหมด</label>
       <button id="hAdd" class="btn sm">➕ เพิ่มที่เลือกเข้าคลัง (<span id="hSel">0</span>)</button>
@@ -77,7 +103,7 @@
   <div class="row">
     <label class="check"><input type="checkbox" id="pAll"> ทั้งหมด</label>
     <input id="pSearch" class="grow" placeholder="🔎 ค้นหาชื่อสินค้า">
-    <select id="pSort" style="width:auto"><option value="new">ใหม่สุด</option><option value="sold">ขายดีสุด</option><option value="nocap">ยังไม่มีแคปชัน</option></select>
+    <select id="pSort" style="width:auto"><option value="new">ใหม่สุด</option><option value="sold">ขายดีสุด</option><option value="comm">ค่าคอมสูงสุด</option><option value="nocap">ยังไม่มีแคปชัน</option></select>
   </div>
   <div id="pList"></div>
 </section>
@@ -144,6 +170,10 @@
   <div class="muted small">ขอฟรีที่ <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> • เก็บไว้ในเครื่องนี้เท่านั้น</div>
   <label>รุ่นโมเดล</label>
   <input id="setModel" placeholder="gemini-3.5-flash-lite">
+  <label>Shopee Affiliate Open API (ไม่บังคับ)</label>
+  <input id="setAppId" placeholder="AppID" autocomplete="off">
+  <input id="setSecret" type="password" placeholder="Secret" autocomplete="off">
+  <div class="muted small">ขอได้ที่ affiliate.shopee.co.th → เมนู Open API • ใช้ค้นสินค้าเรียงตามค่าคอม และได้ลิงก์ Affiliate ทันที</div>
   <label>Shopee Affiliate Sub ID (ไม่บังคับ)</label>
   <input id="setSub" placeholder="เช่น tiktok01">
   <label>แพลตฟอร์มเริ่มต้น</label>

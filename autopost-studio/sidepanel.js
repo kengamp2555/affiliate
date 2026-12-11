@@ -93,6 +93,7 @@ function visibleProducts() {
   let list = products.filter(p => !q || p.title.toLowerCase().includes(q));
   const sort = $("pSort").value;
   if (sort === "sold") list = [...list].sort((x, y) => (y.sold || 0) - (x.sold || 0));
+  if (sort === "comm") list = [...list].sort((x, y) => (y.commission || 0) - (x.commission || 0) || (y.commRate || 0) - (x.commRate || 0));
   if (sort === "nocap") list = list.filter(p => !Object.keys(p.captions || {}).length);
   return list;
 }
@@ -108,7 +109,7 @@ function renderProducts() {
       <img src="${esc(p.images?.[0] || "icon128.png")}" alt="">
       <div class="grow">
         <div class="t">${esc(p.title)}</div>
-        <div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}${p.sold ? `<span class="sold">ขายแล้ว ${fmtSold(p.sold)}</span> · ` : ""}<span class="tag">${esc(p.site)}</span>
+        <div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}${p.commRate ? `<span class="comm">💰 ${p.commRate}%</span> · ` : ""}${p.sold ? `<span class="sold">ขายแล้ว ${fmtSold(p.sold)}</span> · ` : ""}<span class="tag">${esc(p.site)}</span>
           ${p.link ? '<span class="tag link">มีลิงก์</span>' : ""}
           ${Object.keys(p.captions || {}).length ? '<span class="tag">มีแคปชัน</span>' : ""}</div>
         <div class="acts">
@@ -137,7 +138,14 @@ const hotPicked = new Set();
 const sameUrl = (u) => products.some(p => p.url.split("?")[0] === u);
 function hotFiltered() {
   const min = +$("hMinSold").value || 0, lo = +$("hMinP").value || 0, hi = +$("hMaxP").value || Infinity;
-  return hotItems.filter(i => i.sold >= min && (!i.price || (+i.price >= lo && +i.price <= hi)));
+  const minC = +$("hMinComm").value || 0;
+  const key = {
+    score: (i) => (i.commission || 0) * Math.max(i.sold || 0, 1) || i.sold || 0,
+    comm: (i) => i.commission || 0, rate: (i) => i.commRate || 0, sold: (i) => i.sold || 0
+  }[$("hSort").value];
+  return hotItems
+    .filter(i => i.sold >= min && (!minC || (i.commRate || 0) >= minC) && (!i.price || (+i.price >= lo && +i.price <= hi)))
+    .sort((x, y) => key(y) - key(x) || (y.sold || 0) - (x.sold || 0));
 }
 function renderHot() {
   const list = hotFiltered();
@@ -150,7 +158,7 @@ function renderHot() {
       <input type="checkbox" class="pick" ${hotPicked.has(i.url) ? "checked" : ""} ${sameUrl(i.url) ? "disabled" : ""}>
       <img src="${esc(i.images[0] || "icon128.png")}" alt="">
       <div class="grow"><div class="t">${n + 1}. ${esc(i.title)}</div>
-        <div class="small">${i.price ? "฿" + esc(i.price) + " · " : ""}<span class="sold">${i.sold ? "ขายแล้ว " + fmtSold(i.sold) : "ไม่มียอดขาย"}</span>${i.rating ? " · ⭐" + i.rating : ""}${sameUrl(i.url) ? " · มีในคลังแล้ว" : ""}</div></div>
+        <div class="small">${i.price ? "฿" + esc(i.price) + " · " : ""}${i.commRate ? `<span class="comm">💰 ${i.commRate}%${i.commission ? " ≈฿" + i.commission : ""}</span> · ` : ""}<span class="sold">${i.sold ? "ขายแล้ว " + fmtSold(i.sold) : "ไม่มียอดขาย"}</span>${i.rating ? " · ⭐" + i.rating : ""}${sameUrl(i.url) ? " · มีในคลังแล้ว" : ""}</div></div>
     </label>`).join("") || (hotItems.length ? '<div class="muted center small">ไม่มีสินค้าตรงเงื่อนไข ลองลดยอดขายขั้นต่ำ</div>' : "");
 }
 $("hScan").addEventListener("click", async () => {
@@ -159,13 +167,40 @@ $("hScan").addEventListener("click", async () => {
   const r = await send({ cmd: "scan", scrolls: +$("hScroll").value });
   $("hScan").disabled = false;
   if (r.error) return msg($("hMsg"), r.error, "err");
-  const byUrl = new Map(hotItems.map(i => [i.url, i]));
-  r.items.forEach(i => byUrl.set(i.url, i));   // scanning again (next page) adds to the list
-  hotItems = [...byUrl.values()].sort((x, y) => y.sold - x.sold || y.rating - x.rating);
-  msg($("hMsg"), `เจอ ${r.items.length} สินค้า (รวมในรายการ ${hotItems.length}) เรียงจากขายดีสุด • ไปหน้าถัดไปแล้วกดสแกนซ้ำเพื่อรวมเพิ่มได้`, "ok");
+  mergeHot(r.items);   // scanning again (next page) adds to the list
+  const hasComm = r.items.some(i => i.commRate);
+  if (!hasComm && $("hSort").value !== "sold") $("hSort").value = "sold";
+  msg($("hMsg"), `เจอ ${r.items.length} สินค้า (รวมในรายการ ${hotItems.length})${hasComm ? " พร้อมค่าคอม" : ""} • ไปหน้าถัดไปแล้วกดสแกนซ้ำเพื่อรวมเพิ่มได้`, "ok");
   renderHot();
 });
-["hMinSold", "hMinP", "hMaxP"].forEach(id => $(id).addEventListener("input", renderHot));
+["hMinSold", "hMinComm", "hMinP", "hMaxP"].forEach(id => $(id).addEventListener("input", renderHot));
+$("hSort").addEventListener("change", renderHot);
+function mergeHot(items) {
+  const byUrl = new Map(hotItems.map(i => [i.url, i]));
+  items.forEach(i => byUrl.set(i.url, { ...(byUrl.get(i.url) || {}), ...i }));
+  hotItems = [...byUrl.values()];
+}
+
+// 💰 Shopee Affiliate Open API search
+let oPage = 1;
+async function offerSearch(page) {
+  $("oSearch").disabled = $("oMore").disabled = true;
+  msg($("hMsg"), "กำลังค้นใน Shopee Affiliate…");
+  const r = await send({ cmd: "offers", keyword: $("oKey").value.trim(), sort: $("oSort").value, page });
+  $("oSearch").disabled = $("oMore").disabled = false;
+  if (r.error) return msg($("hMsg"), r.error, "err");
+  oPage = page;
+  if (page === 1) hotItems = [];
+  mergeHot(r.items);
+  $("oMore").hidden = !r.hasNext;
+  if ($("oSort").value === "sold") $("hSort").value = "sold";
+  else if ($("oSort").value === "commission") $("hSort").value = "rate";
+  msg($("hMsg"), `หน้า ${page}: เจอ ${r.items.length} สินค้า (รวม ${hotItems.length}) • ลิงก์ Affiliate มาพร้อมแล้ว`, "ok");
+  renderHot();
+}
+$("oSearch").addEventListener("click", () => offerSearch(1));
+$("oMore").addEventListener("click", () => offerSearch(oPage + 1));
+$("oKey").addEventListener("keydown", (e) => { if (e.key === "Enter") offerSearch(1); });
 $("hList").addEventListener("change", (e) => {
   const u = e.target.closest("[data-url]")?.dataset.url;
   if (!u) return;
@@ -180,7 +215,7 @@ $("hAdd").addEventListener("click", async () => {
   const add = hotItems.filter(i => hotPicked.has(i.url) && !sameUrl(i.url));
   if (!add.length) return msg($("hMsg"), "ยังไม่ได้เลือกสินค้า", "err");
   const now = Date.now();
-  add.reverse().forEach((i, n) => products.unshift({ id: uid(), ...i, desc: "", link: "", captions: {}, addedAt: now + n }));
+  add.reverse().forEach((i, n) => products.unshift({ id: uid(), desc: "", link: "", captions: {}, ...i, addedAt: now + n }));
   hotPicked.clear();
   await saveProducts();
   renderHot(); renderProducts();
@@ -435,12 +470,15 @@ function renderSettings() {
   $("setKey").value = settings.geminiKey;
   $("setModel").value = settings.geminiModel;
   $("setSub").value = settings.subId;
+  $("setAppId").value = settings.shopeeAppId || "";
+  $("setSecret").value = settings.shopeeSecret || "";
   platChips($("setPlats"), settings.platforms, "sp");
 }
 $("setSave").addEventListener("click", async () => {
   settings = {
     geminiKey: $("setKey").value.trim(), geminiModel: $("setModel").value.trim() || DEFAULTS.geminiModel,
-    subId: $("setSub").value.trim(), platforms: chosenPlats("sp")
+    subId: $("setSub").value.trim(), platforms: chosenPlats("sp"),
+    shopeeAppId: $("setAppId").value.trim(), shopeeSecret: $("setSecret").value.trim()
   };
   await chrome.storage.local.set({ settings });
   platChips($("wPlats"), settings.platforms, "wp");

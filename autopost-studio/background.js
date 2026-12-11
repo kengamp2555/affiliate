@@ -1,4 +1,4 @@
-importScripts("update.js", "affiliate.js", "grab.js", "ai.js");
+importScripts("update.js", "affiliate.js", "grab.js", "ai.js", "shopee-api.js");
 
 // Toolbar icon opens the side panel
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -73,6 +73,18 @@ async function grabActiveTab() {
 async function scanActiveTab(scrolls) {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || !/^https?:/.test(tab.url || "")) return { error: "เปิดหน้ารายการสินค้า (ค้นหา / หมวด / ร้านค้า) ในแท็บนี้ก่อน" };
+  if (/^https:\/\/affiliate\.shopee\.co\.th\//.test(tab.url)) {
+    // Affiliate portal: read the offers (with commission) that aff-hook.js caught from the page's own data
+    try {
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: readAffOffersInPage, args: [scrolls || 0] });
+      const r = res?.result || {};
+      if (!r.hooked) return { error: "รีเฟรชหน้า Shopee Affiliate 1 ครั้ง (F5) แล้วกดสแกนใหม่" };
+      if (!r.items.length) return { error: "ยังไม่เจอสินค้าที่มีค่าคอม เปิดเมนู ข้อเสนอ → ข้อเสนอสินค้า ให้รายการสินค้าขึ้นก่อน แล้วกดสแกนใหม่" };
+      return { items: r.items };
+    } catch (e) {
+      return { error: "อ่านหน้านี้ไม่ได้: " + (e.message || e) };
+    }
+  }
   try {
     const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanListingInPage, args: [scrolls || 0] });
     const items = res?.result || [];
@@ -126,6 +138,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     switch (msg.cmd) {
       case "grab": return grabActiveTab();
       case "scan": return scanActiveTab(msg.scrolls);
+      case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
       case "aff": return makeAffiliateLink(msg.url, msg.subId);
       case "write": return writeCaptions(msg.product, msg.opts);
       case "template": return { text: templateCaption(msg.product, msg.platform, msg.link) };

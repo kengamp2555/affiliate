@@ -61,3 +61,4 @@ details.card[open] > summary::before { content: "▾ "; }
 .hot.have { opacity: .5; }
 .sold { color: #c2410c; font-weight: 600; }
 .card.prod { flex-direction: row; align-items: flex-start; }
+.comm { color: #15803d; font-weight: 700; }

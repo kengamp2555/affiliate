@@ -142,3 +142,15 @@ async function scanListingInPage(scrolls) {
   });
   return [...seen.values()];
 }
+
+// Runs in the MAIN world of affiliate.shopee.co.th: returns what aff-hook.js collected
+// (scrolls first so the portal loads more offers).
+async function readAffOffersInPage(scrolls) {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  for (let i = 0; i < (scrolls || 0); i++) {
+    window.scrollBy(0, innerHeight * 1.5);
+    document.querySelector("main, [class*=content], [class*=Content]")?.scrollBy?.(0, innerHeight * 1.5);
+    await sleep(1200);
+  }
+  return { hooked: !!window.__apsHooked, items: Object.values(window.__apsOffers || {}) };
+}
