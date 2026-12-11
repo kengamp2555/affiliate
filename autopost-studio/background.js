@@ -69,6 +69,20 @@ async function grabActiveTab() {
   }
 }
 
+// ---------- Scan a listing page for many products (hot products) ----------
+async function scanActiveTab(scrolls) {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab || !/^https?:/.test(tab.url || "")) return { error: "เปิดหน้ารายการสินค้า (ค้นหา / หมวด / ร้านค้า) ในแท็บนี้ก่อน" };
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanListingInPage, args: [scrolls || 0] });
+    const items = res?.result || [];
+    if (!items.length) return { error: "ไม่เจอสินค้าในหน้านี้ ลองเปิดหน้าค้นหาหรือหน้าหมวดหมู่ แล้วเลื่อนลงให้รูปโหลดก่อน" };
+    return { items };
+  } catch (e) {
+    return { error: "อ่านหน้านี้ไม่ได้: " + (e.message || e) };
+  }
+}
+
 // ---------- Shopee Affiliate link ----------
 function waitForTabLoad(tabId, timeout = 45000) {
   return new Promise(resolve => {
@@ -111,6 +125,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     switch (msg.cmd) {
       case "grab": return grabActiveTab();
+      case "scan": return scanActiveTab(msg.scrolls);
       case "aff": return makeAffiliateLink(msg.url, msg.subId);
       case "write": return writeCaptions(msg.product, msg.opts);
       case "template": return { text: templateCaption(msg.product, msg.platform, msg.link) };

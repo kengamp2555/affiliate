@@ -81,3 +81,64 @@ function grabProductInPage() {
     ok: !!title && !/^(shopee|lazada|tiktok)/i.test(title)
   };
 }
+
+// Runs inside a listing page (search results, category, shop page, flash sale…).
+// Scrolls a few times to load more, then reads every product card it can find.
+async function scanListingInPage(scrolls) {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  for (let i = 0; i < (scrolls || 0); i++) {
+    window.scrollBy(0, innerHeight * 1.5);
+    await sleep(900);
+  }
+  const host = location.hostname;
+  const site = /shopee\./.test(host) ? "Shopee" : /tiktok\.com$/.test(host) ? "TikTok" : /lazada\./.test(host) ? "Lazada" : host;
+  const isProduct = (href) =>
+    /-i\.\d+\.\d+|\/product\/\d+\/\d+/.test(href) ||                 // Shopee
+    /\/products\/[^?]*-i\d+(-s\d+)?\.html/.test(href) ||               // Lazada
+    /\/(view\/product|shop\/pdp|product)\/[\w-]*\d{6,}/.test(href);   // TikTok Shop
+
+  // "ขายแล้ว 1.2พัน ชิ้น", "1.2k sold", "ขายได้ 10k+"
+  const num = (s, unit) => {
+    let n = parseFloat(String(s).replace(/,/g, ""));
+    if (isNaN(n)) return 0;
+    const u = (unit || "").toLowerCase();
+    if (u === "k" || u === "พัน") n *= 1e3;
+    else if (u === "หมื่น") n *= 1e4;
+    else if (u === "แสน") n *= 1e5;
+    else if (u === "m" || u === "ล้าน") n *= 1e6;
+    return Math.round(n);
+  };
+  const soldOf = (t) => {
+    let m = /(?:ขายแล้ว|ขายได้|ขาย)\s*([\d.,]+)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/i.exec(t)
+         || /([\d.,]+)\s*(k|m)?\+?\s*(?:sold|ชิ้น)/i.exec(t);
+    return m ? num(m[1], m[2]) : 0;
+  };
+
+  const seen = new Map();
+  document.querySelectorAll("a[href]").forEach(a => {
+    const href = a.href;
+    if (!isProduct(href)) return;
+    const key = href.split("?")[0];
+    // The card: the link itself, or a parent that also holds price text
+    let card = a;
+    for (let i = 0; i < 4 && card.parentElement && !/[฿]/.test(card.innerText || ""); i++) card = card.parentElement;
+    const text = (card.innerText || "").trim();
+    if (!text) return;
+    const img = card.querySelector("img");
+    const lines = text.split("\n").map(s => s.trim()).filter(Boolean);
+    const title = (img?.alt && img.alt.length > 8 ? img.alt : "") ||
+      lines.filter(l => !/[฿%]|ขาย|sold|^\d|โค้ด|ส่งฟรี|mall|preferred/i.test(l)).sort((x, y) => y.length - x.length)[0] || "";
+    if (title.length < 6) return;
+    const pm = /[฿]\s*([\d,]+(?:\.\d+)?)/.exec(text);
+    const rm = /(?:^|\s)([1-5][.,]\d)(?:\s|$|★)/.exec(text);
+    const item = {
+      site, title: title.replace(/\s+/g, " ").slice(0, 200), url: key,
+      price: pm ? pm[1].replace(/,/g, "") : "",
+      sold: soldOf(text), rating: rm ? parseFloat(rm[1].replace(",", ".")) : 0,
+      images: img ? [img.currentSrc || img.src].filter(u => /^https?:/.test(u)) : []
+    };
+    const old = seen.get(key);
+    if (!old || item.sold > old.sold) seen.set(key, item);
+  });
+  return [...seen.values()];
+}

@@ -50,3 +50,14 @@ header .ghost { color: #fff; border-color: rgba(255,255,255,.4); }
 .q.done { opacity: .55; }
 .badge { background: var(--bad); color: #fff; border-radius: 99px; padding: 0 6px; font-size: 10px; }
 #pList, #qList, #wOut { display: flex; flex-direction: column; gap: 8px; }
+details.card > summary { cursor: pointer; list-style: none; }
+details.card > summary::before { content: "▸ "; color: var(--mut); }
+details.card[open] > summary::before { content: "▾ "; }
+.pick { width: auto; margin: 2px 4px 0 0; flex: none; }
+#hList { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
+.hot { display: flex; gap: 6px; align-items: flex-start; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.hot img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; flex: none; }
+.hot .t { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hot.have { opacity: .5; }
+.sold { color: #c2410c; font-weight: 600; }
+.card.prod { flex-direction: row; align-items: flex-start; }

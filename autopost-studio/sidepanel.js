@@ -86,16 +86,29 @@ $("grab").addEventListener("click", async () => {
   renderProducts();
 });
 
-function renderProducts() {
+const picked = new Set();   // product ids ticked for batch work
+const fmtSold = (n) => !n ? "" : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "ล้าน" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "พัน" : String(n);
+function visibleProducts() {
   const q = $("pSearch").value.trim().toLowerCase();
-  const list = products.filter(p => !q || p.title.toLowerCase().includes(q));
+  let list = products.filter(p => !q || p.title.toLowerCase().includes(q));
+  const sort = $("pSort").value;
+  if (sort === "sold") list = [...list].sort((x, y) => (y.sold || 0) - (x.sold || 0));
+  if (sort === "nocap") list = list.filter(p => !Object.keys(p.captions || {}).length);
+  return list;
+}
+function renderProducts() {
+  const list = visibleProducts();
+  for (const id of picked) if (!products.some(p => p.id === id)) picked.delete(id);
   $("pCount").textContent = products.length;
+  $("bCount").textContent = picked.size;
+  $("pAll").checked = list.length > 0 && list.every(p => picked.has(p.id));
   $("pList").innerHTML = list.map(p => `
     <div class="card prod" data-id="${p.id}">
+      <input type="checkbox" class="pick" data-pick ${picked.has(p.id) ? "checked" : ""}>
       <img src="${esc(p.images?.[0] || "icon128.png")}" alt="">
       <div class="grow">
         <div class="t">${esc(p.title)}</div>
-        <div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}<span class="tag">${esc(p.site)}</span>
+        <div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}${p.sold ? `<span class="sold">ขายแล้ว ${fmtSold(p.sold)}</span> · ` : ""}<span class="tag">${esc(p.site)}</span>
           ${p.link ? '<span class="tag link">มีลิงก์</span>' : ""}
           ${Object.keys(p.captions || {}).length ? '<span class="tag">มีแคปชัน</span>' : ""}</div>
         <div class="acts">
@@ -104,8 +117,117 @@ function renderProducts() {
           <button class="sm" data-act="del" title="ลบ">🗑</button>
         </div>
       </div>
-    </div>`).join("") || '<div class="muted center">ยังไม่มีสินค้า — เปิดหน้าสินค้าแล้วกด ➕</div>';
+    </div>`).join("") || '<div class="muted center">ยังไม่มีสินค้า — เปิดหน้าสินค้าแล้วกด ➕ หรือใช้ 🔥 คัดสินค้าขายดี</div>';
 }
+$("pSort").addEventListener("change", renderProducts);
+$("pAll").addEventListener("change", () => {
+  visibleProducts().forEach(p => $("pAll").checked ? picked.add(p.id) : picked.delete(p.id));
+  renderProducts();
+});
+$("pList").addEventListener("change", (e) => {
+  if (!e.target.matches("[data-pick]")) return;
+  const id = e.target.closest("[data-id]").dataset.id;
+  e.target.checked ? picked.add(id) : picked.delete(id);
+  $("bCount").textContent = picked.size;
+});
+
+// ---------- 🔥 Hot products scan ----------
+let hotItems = [];
+const hotPicked = new Set();
+const sameUrl = (u) => products.some(p => p.url.split("?")[0] === u);
+function hotFiltered() {
+  const min = +$("hMinSold").value || 0, lo = +$("hMinP").value || 0, hi = +$("hMaxP").value || Infinity;
+  return hotItems.filter(i => i.sold >= min && (!i.price || (+i.price >= lo && +i.price <= hi)));
+}
+function renderHot() {
+  const list = hotFiltered();
+  $("hBar").hidden = !hotItems.length;
+  for (const u of [...hotPicked]) if (!list.some(i => i.url === u)) hotPicked.delete(u);
+  $("hSel").textContent = hotPicked.size;
+  $("hAll").checked = list.length > 0 && list.every(i => hotPicked.has(i.url) || sameUrl(i.url));
+  $("hList").innerHTML = list.map((i, n) => `
+    <label class="hot ${sameUrl(i.url) ? "have" : ""}" data-url="${esc(i.url)}">
+      <input type="checkbox" class="pick" ${hotPicked.has(i.url) ? "checked" : ""} ${sameUrl(i.url) ? "disabled" : ""}>
+      <img src="${esc(i.images[0] || "icon128.png")}" alt="">
+      <div class="grow"><div class="t">${n + 1}. ${esc(i.title)}</div>
+        <div class="small">${i.price ? "฿" + esc(i.price) + " · " : ""}<span class="sold">${i.sold ? "ขายแล้ว " + fmtSold(i.sold) : "ไม่มียอดขาย"}</span>${i.rating ? " · ⭐" + i.rating : ""}${sameUrl(i.url) ? " · มีในคลังแล้ว" : ""}</div></div>
+    </label>`).join("") || (hotItems.length ? '<div class="muted center small">ไม่มีสินค้าตรงเงื่อนไข ลองลดยอดขายขั้นต่ำ</div>' : "");
+}
+$("hScan").addEventListener("click", async () => {
+  $("hScan").disabled = true;
+  msg($("hMsg"), "กำลังสแกน… (หน้าเว็บจะเลื่อนลงเองเพื่อโหลดสินค้าเพิ่ม)");
+  const r = await send({ cmd: "scan", scrolls: +$("hScroll").value });
+  $("hScan").disabled = false;
+  if (r.error) return msg($("hMsg"), r.error, "err");
+  const byUrl = new Map(hotItems.map(i => [i.url, i]));
+  r.items.forEach(i => byUrl.set(i.url, i));   // scanning again (next page) adds to the list
+  hotItems = [...byUrl.values()].sort((x, y) => y.sold - x.sold || y.rating - x.rating);
+  msg($("hMsg"), `เจอ ${r.items.length} สินค้า (รวมในรายการ ${hotItems.length}) เรียงจากขายดีสุด • ไปหน้าถัดไปแล้วกดสแกนซ้ำเพื่อรวมเพิ่มได้`, "ok");
+  renderHot();
+});
+["hMinSold", "hMinP", "hMaxP"].forEach(id => $(id).addEventListener("input", renderHot));
+$("hList").addEventListener("change", (e) => {
+  const u = e.target.closest("[data-url]")?.dataset.url;
+  if (!u) return;
+  e.target.checked ? hotPicked.add(u) : hotPicked.delete(u);
+  $("hSel").textContent = hotPicked.size;
+});
+$("hAll").addEventListener("change", () => {
+  hotFiltered().forEach(i => { if (!sameUrl(i.url)) $("hAll").checked ? hotPicked.add(i.url) : hotPicked.delete(i.url); });
+  renderHot();
+});
+$("hAdd").addEventListener("click", async () => {
+  const add = hotItems.filter(i => hotPicked.has(i.url) && !sameUrl(i.url));
+  if (!add.length) return msg($("hMsg"), "ยังไม่ได้เลือกสินค้า", "err");
+  const now = Date.now();
+  add.reverse().forEach((i, n) => products.unshift({ id: uid(), ...i, desc: "", link: "", captions: {}, addedAt: now + n }));
+  hotPicked.clear();
+  await saveProducts();
+  renderHot(); renderProducts();
+  msg($("hMsg"), `เพิ่ม ${add.length} สินค้าเข้าคลังแล้ว • ติ๊กเลือกในคลังแล้วใช้ ⚡ ทำทีละหลายสินค้า`, "ok");
+});
+
+// ---------- ⚡ Batch: affiliate links + AI captions ----------
+let batchStop = false;
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+$("bStop").addEventListener("click", () => { batchStop = true; $("bStop").disabled = true; });
+$("bRun").addEventListener("click", async () => {
+  const list = products.filter(p => picked.has(p.id));
+  if (!list.length) return msg($("bMsg"), "ติ๊ก ☑️ สินค้าในคลังก่อน", "err");
+  if (!settings.geminiKey) return msg($("bMsg"), "ใส่ Gemini API key ในแท็บ ⚙️ ก่อน", "err");
+  if (!settings.platforms.length) return msg($("bMsg"), "เลือกแพลตฟอร์มเริ่มต้นในแท็บ ⚙️ ก่อน", "err");
+  batchStop = false;
+  $("bRun").disabled = true; $("bStop").hidden = false; $("bStop").disabled = false;
+  let done = 0, skipped = 0, failed = 0;
+  for (let n = 0; n < list.length && !batchStop; n++) {
+    const p = list[n];
+    const head = `(${n + 1}/${list.length}) ${p.title.slice(0, 40)}… `;
+    if ($("bSkip").checked && Object.keys(p.captions || {}).length) { skipped++; continue; }
+    if ($("bAff").checked && p.site === "Shopee" && !p.link) {
+      msg($("bMsg"), head + "🔗 สร้างลิงก์ Affiliate");
+      const a = await send({ cmd: "aff", url: p.url, subId: settings.subId });
+      if (a.link) p.link = a.link;
+      else if (/ล็อกอิน/.test(a.error || "")) { msg($("bMsg"), a.error, "err"); break; }
+    }
+    msg($("bMsg"), head + "✨ AI กำลังเขียน");
+    const opts = { platforms: settings.platforms, tone: $("wTone").value, link: p.link || "", extra: "", useImage: true };
+    let r = await send({ cmd: "write", product: p, opts });
+    if (r.error && /โควตา|429/.test(r.error)) {          // free tier limit → wait a minute, try once more
+      msg($("bMsg"), head + "⏳ โควตาเต็มชั่วคราว รอ 60 วินาที…");
+      await wait(60000);
+      if (!batchStop) r = await send({ cmd: "write", product: p, opts });
+    }
+    if (r.captions) { p.captions = { ...(p.captions || {}), ...r.captions }; done++; }
+    else { failed++; p.lastError = r.error; }
+    await saveProducts();
+    renderProducts();
+    if (n < list.length - 1 && !batchStop) await wait(4500);   // stay under the free-tier rate limit
+  }
+  $("bRun").disabled = false; $("bStop").hidden = true;
+  msg($("bMsg"), `${batchStop ? "หยุดแล้ว" : "เสร็จแล้ว"}: เขียนได้ ${done} • ข้าม ${skipped} • ไม่สำเร็จ ${failed}` +
+    (done ? " • เปิด ✍️ ที่การ์ดสินค้าเพื่อดู/ตั้งเวลาโพสต์" : ""), failed && !done ? "err" : "ok");
+});
+
 $("pSearch").addEventListener("input", renderProducts);
 $("pList").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]");

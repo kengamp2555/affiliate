@@ -32,6 +32,41 @@
   <button id="grab" class="btn big">➕ ดึงสินค้าจากแท็บที่เปิดอยู่</button>
   <div class="muted small">รองรับ Shopee, TikTok Shop, Lazada และเว็บที่มีข้อมูลสินค้ามาตรฐาน</div>
   <div id="grabMsg" class="msg"></div>
+
+  <details id="hot" class="card">
+    <summary><b>🔥 คัดสินค้าขายดีจากหน้ารายการ</b></summary>
+    <div class="muted small">เปิดหน้าค้นหา / หมวดหมู่ / ร้านค้า / Flash Sale ของ Shopee, Lazada หรือ TikTok Shop แล้วกดสแกน</div>
+    <div class="row">
+      <div class="grow"><label>เลื่อนหน้าโหลดเพิ่ม</label>
+        <select id="hScroll"><option value="0">ไม่เลื่อน</option><option value="4" selected>4 ครั้ง</option><option value="10">10 ครั้ง</option><option value="20">20 ครั้ง</option></select>
+      </div>
+      <button id="hScan" class="btn">🔎 สแกนหน้านี้</button>
+    </div>
+    <div class="row">
+      <div class="grow"><label>ขายแล้วอย่างน้อย</label><input type="number" id="hMinSold" value="100" min="0"></div>
+      <div class="grow"><label>ราคา ฿</label>
+        <div class="row"><input type="number" id="hMinP" placeholder="ต่ำสุด"><input type="number" id="hMaxP" placeholder="สูงสุด"></div></div>
+    </div>
+    <div id="hMsg" class="msg"></div>
+    <div id="hBar" class="row between" hidden>
+      <label class="check"><input type="checkbox" id="hAll"> เลือกทั้งหมด</label>
+      <button id="hAdd" class="btn sm">➕ เพิ่มที่เลือกเข้าคลัง (<span id="hSel">0</span>)</button>
+    </div>
+    <div id="hList"></div>
+  </details>
+
+  <details id="batch" class="card">
+    <summary><b>⚡ ทำทีละหลายสินค้า</b></summary>
+    <div class="muted small">ทำกับสินค้าที่ติ๊ก ☑️ ในคลังด้านล่าง ใช้แพลตฟอร์มและโทนจากแท็บ ⚙️ / ✍️</div>
+    <label class="check"><input type="checkbox" id="bAff" checked> สร้างลิงก์ Shopee Affiliate ก่อน (ถ้ายังไม่มี)</label>
+    <label class="check"><input type="checkbox" id="bSkip" checked> ข้ามสินค้าที่มีแคปชันแล้ว</label>
+    <div class="row">
+      <button id="bRun" class="btn grow">✨ เขียนแคปชันให้ที่เลือก (<span id="bCount">0</span>)</button>
+      <button id="bStop" class="ghost" hidden>⏹ หยุด</button>
+    </div>
+    <div id="bMsg" class="msg"></div>
+  </details>
+
   <div class="row between">
     <b>สินค้าในคลัง (<span id="pCount">0</span>)</b>
     <span>
@@ -39,7 +74,11 @@
       <label class="ghost sm btnlike">⬆️ Import<input type="file" id="importJson" accept=".json" hidden></label>
     </span>
   </div>
-  <input id="pSearch" placeholder="🔎 ค้นหาชื่อสินค้า">
+  <div class="row">
+    <label class="check"><input type="checkbox" id="pAll"> ทั้งหมด</label>
+    <input id="pSearch" class="grow" placeholder="🔎 ค้นหาชื่อสินค้า">
+    <select id="pSort" style="width:auto"><option value="new">ใหม่สุด</option><option value="sold">ขายดีสุด</option><option value="nocap">ยังไม่มีแคปชัน</option></select>
+  </div>
   <div id="pList"></div>
 </section>
 
