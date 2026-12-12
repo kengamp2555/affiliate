@@ -76,7 +76,7 @@ async function loadMedia(p) {
   media = [];
   renderImgs("กำลังโหลดรูป…");
   const pool = imgMode() === "manual" ? (p.imagePool || []) : (p.clipImages || []);
-  const urls = [...new Set([...(p.images || []), ...pool])].filter(u => /^https?:/.test(u)).slice(0, 24);
+  const urls = [...new Set([...(p.images || []), ...pool])].filter(u => /^(https?:|data:image\/)/.test(u)).slice(0, 24);
   const bmps = await Promise.all(urls.map(fetchBitmap));
   const own = new Set(p.images || []);
   bmps.forEach((bmp, i) => {
@@ -88,7 +88,7 @@ async function loadMedia(p) {
   prepBgs();
   renderImgs();
 }
-const saveSelection = () => P && patchProduct(P.id, { clipImages: media.filter(m => m.on && /^https?:/.test(m.src)).map(m => m.src) });
+const saveSelection = () => P && patchProduct(P.id, { clipImages: media.filter(m => m.on && /^(https?:|data:image\/)/.test(m.src)).map(m => m.src) });
 
 // ---------- which photos show the same product as the cover? ----------
 async function thumbB64(bmp, size = 256) {

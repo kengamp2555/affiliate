@@ -216,7 +216,8 @@ async function affSearchInPage(keyword, pages, getLinks) {
     const imgs = [...c.querySelectorAll("img")].map(i => ({ i, src: srcOf(i) })).filter(x => /^https?:/.test(x.src));
     for (const u of seen.get(c) || []) if (!imgs.some(x => x.src === u)) imgs.push({ i: { className: "" }, src: u });
     const ok = imgs.filter(x => !commonSrc.has(x.src) && !/frame|overlay|label|badge|logo|icon|placeholder|default/i.test((x.i.className || "") + x.src));
-    const pickImg = ok.find(x => /\/file\//.test(x.src)) || ok[0];
+    const b = best.get(c);
+    const pickImg = (b && !commonSrc.has(b) && { src: b }) || ok.find(x => /\/file\//.test(x.src)) || ok[0];
     if (!debug.img) debug.img = imgs.map(x => `${Math.round(x.i.getBoundingClientRect?.().width || 0)}px ${x.i.className} ${commonSrc.has(x.src) ? "[common] " : ""}${x.src.slice(0, 120)}`).join(" | ");
     const r = rate ? parseFloat(rate[1]) : 0;
     const p = price ? parseFloat(price[1].replace(/,/g, "")) : 0;
@@ -265,15 +266,44 @@ async function affSearchInPage(keyword, pages, getLinks) {
   const cardPics = (c) => [...c.querySelectorAll("img")].map(srcOf)
     .concat([...c.querySelectorAll("[style*='background-image']")].map(e => (/url\(["']?([^"')]+)/.exec(e.style.backgroundImage) || [])[1] || ""))
     .filter(u => /^https?:/.test(u));
-  const loaded = (c) => [...c.querySelectorAll("img")].some(i => i.complete && i.naturalWidth > 60 && /\/file\//.test(i.currentSrc || i.src));
-  // Scroll every card into view, wait until its real picture has loaded (up to 2 s), remember what it showed
+  let placeholders = new Set();   // pictures shown on many cards at once = lazy-load placeholder / frame
+  const picOk = (i) => i.complete && i.naturalWidth >= 100 && !placeholders.has(i.currentSrc || i.src) && !placeholders.has(srcOf(i));
+  const loaded = (c) => [...c.querySelectorAll("img")].some(picOk);
+  const okUrl = (u) => /^https?:|^data:image\//.test(u || "");
+  // Biggest loaded picture of the card. Pictures that are not web addresses (blob:/data:) are copied into a small JPEG.
+  function bestPic(c) {
+    const im = [...c.querySelectorAll("img")].filter(picOk)
+      .sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0];
+    if (!im) return "";
+    const src = srcOf(im) || im.currentSrc || im.src;
+    if (/^https?:/.test(src)) return src;
+    try {
+      const k = Math.min(1, 240 / Math.max(im.naturalWidth, im.naturalHeight));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+      cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+      return cv.toDataURL("image/jpeg", 0.8);
+    } catch (e) { return ""; }
+  }
+  const best = new Map();
+  // Scroll every card into view, wait until a picture has loaded (≤1.2 s), remember what it showed
   async function loadImages() {
     const list = cards();
-    for (const c of list) {
+    const tally = new Map();
+    const countPics = () => { tally.clear(); for (const c of list) new Set([...c.querySelectorAll("img")].map(i => i.currentSrc || i.src)).forEach(u => tally.set(u, (tally.get(u) || 0) + 1));
+      placeholders = new Set([...placeholders, ...[...tally].filter(([u, n]) => n >= 3).map(([u]) => u)]); };
+    countPics();
+    for (const [n, c] of list.entries()) {
+      if (n % 4 === 3) countPics();
       c.scrollIntoView({ block: "center" });
-      for (let t = 0; t < 20 && !loaded(c); t++) await sleep(100);
+      for (let t = 0; t < 12 && !loaded(c); t++) await sleep(100);
       seen.set(c, [...new Set([...(seen.get(c) || []), ...cardPics(c)])]);
+      const b = bestPic(c);
+      if (b) best.set(c, b);
     }
+    if (!debug.cards) debug.cards = list.slice(0, 2).map(c => [...c.querySelectorAll("img")].map(i =>
+      `<img ${i.className} ${i.naturalWidth}x${i.naturalHeight} done=${i.complete} src=${(i.currentSrc || i.src || "").slice(0, 90)} attrs=${[...i.attributes].map(a => a.name).join(",")}>`).join(" ") +
+      " best=" + (best.get(c) || "-").slice(0, 60)).join(" || ");
     await sleep(300);
     const count = new Map();
     for (const c of list) {
