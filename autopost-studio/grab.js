@@ -214,9 +214,10 @@ async function affSearchInPage(keyword, pages, getLinks) {
     // Real product image: lazy-loaded pictures keep their URL in data-src until scrolled into view;
     // the placeholder / promo frame is the same picture on many cards (commonSrc), so skip it.
     const imgs = [...c.querySelectorAll("img")].map(i => ({ i, src: srcOf(i) })).filter(x => /^https?:/.test(x.src));
+    for (const u of seen.get(c) || []) if (!imgs.some(x => x.src === u)) imgs.push({ i: { className: "" }, src: u });
     const ok = imgs.filter(x => !commonSrc.has(x.src) && !/frame|overlay|label|badge|logo|icon|placeholder|default/i.test((x.i.className || "") + x.src));
     const pickImg = ok.find(x => /\/file\//.test(x.src)) || ok[0];
-    if (!debug.img) debug.img = imgs.map(x => `${Math.round(x.i.getBoundingClientRect().width)}px ${x.i.className} ${commonSrc.has(x.src) ? "[common] " : ""}${x.src.slice(0, 120)}`).join(" | ");
+    if (!debug.img) debug.img = imgs.map(x => `${Math.round(x.i.getBoundingClientRect?.().width || 0)}px ${x.i.className} ${commonSrc.has(x.src) ? "[common] " : ""}${x.src.slice(0, 120)}`).join(" | ");
     const r = rate ? parseFloat(rate[1]) : 0;
     const p = price ? parseFloat(price[1].replace(/,/g, "")) : 0;
     // Match the page's own data (caught by aff-hook.js) by name → item id → product URL
@@ -260,12 +261,26 @@ async function affSearchInPage(keyword, pages, getLinks) {
     return (/^https?:/.test(ds) && (!/^https?:/.test(cur) || cur === ds || commonSrc.has(cur))) ? ds : cur;
   };
   let commonSrc = new Set();
-  // Scroll every card into view so the page loads its real pictures, then note pictures shared by many cards
+  const seen = new Map();   // card → picture URLs seen while it was on screen (some pages unload pictures off-screen)
+  const cardPics = (c) => [...c.querySelectorAll("img")].map(srcOf)
+    .concat([...c.querySelectorAll("[style*='background-image']")].map(e => (/url\(["']?([^"')]+)/.exec(e.style.backgroundImage) || [])[1] || ""))
+    .filter(u => /^https?:/.test(u));
+  const loaded = (c) => [...c.querySelectorAll("img")].some(i => i.complete && i.naturalWidth > 60 && /\/file\//.test(i.currentSrc || i.src));
+  // Scroll every card into view, wait until its real picture has loaded (up to 2 s), remember what it showed
   async function loadImages() {
-    for (const c of cards()) { c.scrollIntoView({ block: "center" }); await sleep(120); }
-    await sleep(700);
+    const list = cards();
+    for (const c of list) {
+      c.scrollIntoView({ block: "center" });
+      for (let t = 0; t < 20 && !loaded(c); t++) await sleep(100);
+      seen.set(c, [...new Set([...(seen.get(c) || []), ...cardPics(c)])]);
+    }
+    await sleep(300);
     const count = new Map();
-    for (const c of cards()) new Set([...c.querySelectorAll("img")].map(i => i.currentSrc || i.src)).forEach(u => count.set(u, (count.get(u) || 0) + 1));
+    for (const c of list) {
+      const all = [...new Set([...(seen.get(c) || []), ...cardPics(c)])];
+      seen.set(c, all);
+      all.forEach(u => count.set(u, (count.get(u) || 0) + 1));
+    }
     commonSrc = new Set([...count].filter(([u, n]) => n >= 3).map(([u]) => u));
   }
   // Page-number button "n" in the pager under the cards (works whatever the pager's class names are)
