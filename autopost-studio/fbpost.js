@@ -1,7 +1,8 @@
 // Runs inside facebook.com/reels/create (injected by background postFacebook).
 // Attaches the clip file to the upload box, then puts the caption into the description box when it appears.
-// The owner checks and presses "เผยแพร่" (Publish) himself.
-async function fbAttachClipInPage(b64, mime, filename, text) {
+// opts: {link, linkName, addProduct, autoPost}
+//   addProduct → press "ถัดไป", open "เพิ่มสินค้า" and add the affiliate link; autoPost → also press "โพสต์".
+async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
 
@@ -56,8 +57,9 @@ async function fbAttachClipInPage(b64, mime, filename, text) {
   status("✅ แนบคลิปแล้ว → กด <b>ถัดไป</b> จนถึงหน้าใส่คำอธิบาย ระบบจะใส่แคปชันให้เอง → ตรวจแล้วกด <b>เผยแพร่</b>");
 
   // 2) caption: wait (up to 10 min) for an empty description box, then type into it once
-  for (let t = 0; t < 600; t++) {
-    if (!document.body.contains(box)) break;
+  let captioned = false;
+  for (let t = 0; t < 600 && !captioned; t++) {
+    if (!document.body.contains(box)) return { ok: false, error: "closed" };
     const tb = [...document.querySelectorAll('[contenteditable="true"][role="textbox"], textarea')]
       .filter(el => el.id !== "aps-cap" && visible(el))
       .find(el => /คำอธิบาย|อธิบาย|describe|description|caption|reel|เขียนอะไร|what's on your mind/i.test(
@@ -70,10 +72,88 @@ async function fbAttachClipInPage(b64, mime, filename, text) {
       } else {
         document.execCommand("insertText", false, text);
       }
-      status("✅ ใส่แคปชันแล้ว → ตรวจความถูกต้อง แล้วกด <b>เผยแพร่</b> (Publish)");
-      return { ok: true, caption: true };
+      captioned = true;
+      break;
     }
     await sleep(1000);
   }
-  return { ok: true, caption: false };
+  if (!captioned) return { ok: true, caption: false };
+  if (!opts.addProduct) {
+    status("✅ ใส่แคปชันแล้ว → กด <b>ถัดไป</b> ตรวจความถูกต้อง แล้วกด <b>โพสต์</b>");
+    return { ok: true, caption: true };
+  }
+
+  // ---- helpers to find Facebook's buttons by their text ----
+  const label = (el) => ((el.innerText || el.textContent || "").trim() || el.getAttribute("aria-label") || "").replace(/\s+/g, " ");
+  const disabled = (el) => el.getAttribute("aria-disabled") === "true" || el.disabled || !!el.closest('[aria-disabled="true"]');
+  // smallest clickable element whose text equals (or starts with) one of the labels
+  const findBtn = (labels, { root = document, starts = false } = {}) => [...root.querySelectorAll('[role="button"], button, [tabindex="0"], a')]
+    .filter(el => visible(el) && !box.contains(el))
+    .filter(el => { const l = label(el); return labels.some(x => starts ? l.startsWith(x) : l === x); })
+    .sort((a, b) => label(a).length - label(b).length)[0];
+  const waitFor = async (fn, secs) => { for (let i = 0; i < secs * 2; i++) { const v = fn(); if (v) return v; await sleep(500); } return null; };
+  const click = (el) => { el.scrollIntoView({ block: "center" }); el.click(); };
+  const typeInto = (input, value) => {
+    input.focus();
+    if (input.select) input.select();
+    if (!document.execCommand("insertText", false, value) || input.value !== value) {
+      const proto = input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+  const NEXT = ["ถัดไป", "Next"], ADD = ["เพิ่มสินค้า", "Add product", "Add products"], SAVE = ["บันทึก", "Save"],
+    POST = ["โพสต์", "Post", "เผยแพร่", "Publish", "แชร์", "Share"];
+  const manual = (why) => { status(`⚠️ ${why}<br>ทำต่อเอง: กด <b>ถัดไป</b> → <b>เพิ่มสินค้า</b> → วางลิงก์ (กด 📋 ด้านล่าง) → บันทึก → โพสต์`); addLinkCopy(); return { ok: true, caption: true, product: false }; };
+  const addLinkCopy = () => {
+    if (!opts.link || box.querySelector("#aps-link")) return;
+    const b = document.createElement("button");
+    b.id = "aps-link"; b.textContent = "🔗 คัดลอกลิงก์ Affiliate";
+    b.style.cssText = "margin-top:4px;width:100%;padding:6px;border:1px solid #7c3aed;border-radius:6px;background:#fff;color:#7c3aed;font-weight:600;cursor:pointer";
+    b.onclick = async () => { await navigator.clipboard.writeText(opts.link); b.textContent = "✓ คัดลอกลิงก์แล้ว"; };
+    box.appendChild(b);
+  };
+
+  // 3) "ถัดไป" until the share/settings step shows "เพิ่มสินค้า" (the upload must finish first)
+  status("⏳ รออัปโหลดเสร็จ แล้วจะกด <b>ถัดไป</b> ให้…");
+  let add = null;
+  for (let step = 0; step < 3 && !add; step++) {
+    const next = await waitFor(() => { const b = findBtn(NEXT); return b && !disabled(b) ? b : null; }, 300);
+    if (!next) return manual("ปุ่ม ถัดไป ยังกดไม่ได้ (คลิปยังอัปโหลดไม่เสร็จ?)");
+    await sleep(800);
+    click(next);
+    add = await waitFor(() => findBtn(ADD, { starts: true }), 8);
+  }
+  if (!opts.link) return manual("สินค้านี้ยังไม่มีลิงก์ Affiliate — สร้างลิงก์ในแผงก่อน");
+  if (!add) return manual("หาปุ่ม เพิ่มสินค้า ไม่เจอ (บัญชีนี้อาจยังไม่มีฟีเจอร์แอฟฟิลิเอตของ Facebook)");
+
+  // 4) เพิ่มสินค้า → URL + ชื่อลิงก์ → บันทึก
+  status("⏳ กำลังเพิ่มลิงก์สินค้าแอฟฟิลิเอต…");
+  click(add);
+  const dlg = await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].find(d => visible(d) && d.querySelector("input")), 10);
+  if (!dlg) return manual("ไม่เจอหน้าต่าง เพิ่มสินค้าแอฟฟิลิเอต");
+  const inputs = [...dlg.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].filter(visible);
+  const urlIn = inputs.find(i => /url|ลิงก์|link/i.test((i.getAttribute("aria-label") || "") + (i.placeholder || "") + (i.closest("label")?.textContent || ""))) || inputs[0];
+  if (!urlIn) return manual("ไม่เจอช่อง URL");
+  typeInto(urlIn, opts.link);
+  const nameIn = inputs.find(i => i !== urlIn);
+  if (nameIn && opts.linkName) { await sleep(300); typeInto(nameIn, opts.linkName); }
+  const save = await waitFor(() => { const b = findBtn(SAVE, { root: dlg }); return b && !disabled(b) ? b : null; }, 15);
+  if (!save) return manual("ปุ่ม บันทึก กดไม่ได้ (Facebook อาจไม่รับลิงก์นี้)");
+  click(save);
+  const closed = await waitFor(() => !document.body.contains(dlg) || !visible(dlg), 15);
+  if (!closed) return manual("Facebook ยังไม่ปิดหน้าต่างเพิ่มสินค้า — ตรวจข้อความในหน้าต่างนั้น");
+
+  // 5) โพสต์ — automatically, or leave it to the owner
+  if (!opts.autoPost) {
+    status("✅ แนบคลิป ใส่แคปชัน และเพิ่มลิงก์สินค้าแล้ว<br>👉 ตรวจตัวอย่าง แล้วกด <b>โพสต์</b> เอง");
+    return { ok: true, caption: true, product: true };
+  }
+  status("⏳ กำลังกด <b>โพสต์</b>…");
+  await sleep(1500);
+  const post = await waitFor(() => { const b = findBtn(POST); return b && !disabled(b) ? b : null; }, 60);
+  if (!post) return manual("ปุ่ม โพสต์ ยังกดไม่ได้");
+  click(post);
+  status("🎉 กดโพสต์แล้ว — รอ Facebook ประมวลผลสักครู่ (อย่าเพิ่งปิดแท็บ)");
+  return { ok: true, caption: true, product: true, posted: true };
 }

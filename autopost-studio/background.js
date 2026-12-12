@@ -120,7 +120,15 @@ async function postFacebook(c) {
   const mime = c.mime || c.blob.type || "video/mp4";
   const name = `clip-${c.productId || c.id}.${/mp4/.test(mime) ? "mp4" : "webm"}`;
   // not awaited: the page script keeps waiting for the description box while the owner clicks "ถัดไป"
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fbAttachClipInPage, args: [btoa(bin), mime.split(";")[0], name, clipPostText(c)] }).catch(() => {});
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const addProduct = settings.fbAddProduct !== false;
+  const opts = {
+    link: c.link || "", addProduct, autoPost: !!settings.fbAutoPost,
+    linkName: (c.title || "").replace(/[\[【(（][^\]】)）]*[\]】)）]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
+  };
+  // the link goes into Facebook's "เพิ่มสินค้า" box → keep it out of the caption
+  const text = addProduct && c.link ? (c.caption || "") : clipPostText(c);
+  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fbAttachClipInPage, args: [btoa(bin), mime.split(";")[0], name, text, opts] }).catch(() => {});
   return { ok: true, tabId: tab.id };
 }
 

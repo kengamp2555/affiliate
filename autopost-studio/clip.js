@@ -634,12 +634,15 @@ async function afterClip(n) {
   $("afTg").checked = !!settings.clipAfterTg;
   $("afFb").checked = !!settings.clipAfterFb;
   $("afGap").value = settings.clipFbGap ?? 60;
+  $("fbProd").checked = settings.fbAddProduct !== false;
+  $("fbAuto").checked = !!settings.fbAutoPost;
   const d = new Date(Date.now() + 10 * 60000);
   $("afStart").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 })();
-for (const id of ["afTg", "afFb", "afGap"]) $(id).addEventListener("change", async () => {
+for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto"]) $(id).addEventListener("change", async () => {
   const { settings = {} } = await chrome.storage.local.get("settings");
-  await chrome.storage.local.set({ settings: { ...settings, clipAfterTg: $("afTg").checked, clipAfterFb: $("afFb").checked, clipFbGap: +$("afGap").value } });
+  await chrome.storage.local.set({ settings: { ...settings, clipAfterTg: $("afTg").checked, clipAfterFb: $("afFb").checked, clipFbGap: +$("afGap").value,
+    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked } });
 });
 
 $("copyCap").addEventListener("click", async () => {
