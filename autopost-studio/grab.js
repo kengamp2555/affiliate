@@ -186,9 +186,20 @@ async function affSearchInPage(keyword, pages, getLinks) {
     const labels = [...document.querySelectorAll("div, span, p")]
       .filter(el => el.children.length === 0 && /อัตราค่าคอม|commission rate/i.test(el.textContent));
     const out = [];
+    // a product picture, not the small "Xtra"/"Mall" label images (ItemCard__label…svg) that sit next to the price
+    const realPic = (el) => [...el.querySelectorAll("img")].some(i => !/label|icon|badge|logo|flag|frame/i.test(i.className + " " + (i.currentSrc || i.src)) && !/\.svg(\?|$)/i.test(i.currentSrc || i.src))
+      || !!el.querySelector("[style*='background-image']");
     for (const l of labels) {
-      let c = l;
-      for (let i = 0; i < 8 && c && !(c.querySelector("img") && /฿/.test(c.innerText || "")); i++) c = c.parentElement;
+      // the portal's card root (BEM "ItemCard"), else climb until the box has a price and a product picture
+      let c = l.closest('[class~="ItemCard"], [class^="ItemCard "], [class$=" ItemCard"]');
+      if (!c) {
+        c = l;
+        for (let i = 0; i < 10 && c && !(realPic(c) && /฿/.test(c.innerText || "")); i++) {
+          const up = c.parentElement;
+          if (!up || labels.filter(x => up.contains(x)).length > 1) break;   // never swallow a neighbouring card
+          c = up;
+        }
+      }
       if (c && !out.includes(c)) out.push(c);
     }
     return out;
