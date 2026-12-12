@@ -751,6 +751,8 @@ async function selectProduct(id) {
 $("prod").addEventListener("change", () => selectProduct($("prod").value));
 
 (async function init() {
+  // remember the last choices (tone, length, voice, style, theme, resolution, labels)
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");

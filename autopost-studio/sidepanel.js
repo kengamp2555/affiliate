@@ -570,6 +570,8 @@ $("setSave").addEventListener("click", async () => {
 $("copyInstall").addEventListener("click", (e) => copy("https://kengamp2555.github.io/affiliate/", e.target));
 
 // ---------- Start ----------
+// remember the last choices: search pages, "เอา ลิงก์", filters, sorting, tone, batch options, queue spacing
+rememberUI("panel", ["oPages", "oLinks", "oSort", "hScroll", "hMinSold", "hMinComm", "hMinP", "hMaxP", "hSort", "pSort", "wTone", "wImg", "bAff", "bSkip", "sGap", "sJit"]);
 load().then(() => {
   renderProducts();
   renderSettings();
