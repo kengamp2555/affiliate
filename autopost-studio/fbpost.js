@@ -4,7 +4,9 @@
 //   addProduct → press "ถัดไป", open "เพิ่มสินค้า" and add the affiliate link; autoPost → also press "โพสต์".
 async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   // tell the extension how it went (shown as a Chrome notification when the link didn't get in)
-  const report = (r) => { try { chrome.runtime?.sendMessage?.({ cmd: "fbResult", addProduct: !!opts.addProduct, ...r }); } catch (e) {} return r; };
+  const steps = [];
+  const log = (t) => steps.push(new Date().toTimeString().slice(0, 8) + " " + t);
+  const report = (r) => { log("END " + JSON.stringify(r)); try { chrome.runtime?.sendMessage?.({ cmd: "fbResult", addProduct: !!opts.addProduct, ...r }); } catch (e) {} return r; };
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
 
@@ -16,12 +18,14 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><b style="color:#7c3aed">AutoPost Studio</b><span id="aps-x" style="cursor:pointer;padding:0 4px">✕</span></div>
     <div id="aps-st" style="margin:6px 0">⏳ กำลังแนบคลิป…</div>
     <textarea id="aps-cap" style="width:100%;height:90px;font:12px system-ui;border:1px solid #ccc;border-radius:6px;padding:4px;box-sizing:border-box"></textarea>
-    <button id="aps-copy" style="margin-top:4px;width:100%;padding:6px;border:0;border-radius:6px;background:#7c3aed;color:#fff;font-weight:600;cursor:pointer">📋 คัดลอกแคปชัน</button>`;
+    <button id="aps-copy" style="margin-top:4px;width:100%;padding:6px;border:0;border-radius:6px;background:#7c3aed;color:#fff;font-weight:600;cursor:pointer">📋 คัดลอกแคปชัน</button>
+    <button id="aps-dbg" style="margin-top:4px;width:100%;padding:4px;border:1px solid #ccc;border-radius:6px;background:#fff;color:#555;font-size:12px;cursor:pointer">🐞 คัดลอกข้อมูลดีบัก (ส่งให้ผู้พัฒนา)</button>`;
   document.body.appendChild(box);
   box.querySelector("#aps-cap").value = text;
   box.querySelector("#aps-x").onclick = () => box.remove();
+  box.querySelector("#aps-dbg").onclick = async (e) => { await navigator.clipboard.writeText("AutoPost FB debug\n" + steps.join("\n")); e.target.textContent = "✓ คัดลอกแล้ว — วางส่งในแชตได้เลย"; };
   box.querySelector("#aps-copy").onclick = async (e) => { await navigator.clipboard.writeText(text); e.target.textContent = "✓ คัดลอกแล้ว"; };
-  const status = (s) => { const el = box.querySelector("#aps-st"); if (el) el.innerHTML = s; };
+  const status = (s) => { log("status: " + s.replace(/<[^>]+>/g, "")); const el = box.querySelector("#aps-st"); if (el) el.innerHTML = s; };
 
   // 1) the file
   const bin = atob(b64);
@@ -131,17 +135,40 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
 
   // 4) เพิ่มสินค้า → URL + ชื่อลิงก์ → บันทึก
   status("⏳ กำลังเพิ่มลิงก์สินค้าแอฟฟิลิเอต…");
+  log("add: " + JSON.stringify(label(add).slice(0, 60)));
   click(add);
-  const dlg = await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].find(d => visible(d) && d.querySelector("input")), 10);
-  if (!dlg) return manual("ไม่เจอหน้าต่าง เพิ่มสินค้าแอฟฟิลิเอต");
-  const inputs = [...dlg.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].filter(visible);
-  const urlIn = inputs.find(i => /url|ลิงก์|link/i.test((i.getAttribute("aria-label") || "") + (i.placeholder || "") + (i.closest("label")?.textContent || ""))) || inputs[0];
+  // The pop-up: find its heading, then the nearest ancestor holding visible text boxes.
+  // (Facebook's role=dialog wrapper can report zero size, and the Reels composer itself may be a dialog.)
+  const textInputs = (root) => [...root.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea")]
+    .filter(i => visible(i) && !box.contains(i));
+  const HEAD = /^(เพิ่มสินค้าแอฟฟิลิเอต|เพิ่มลิงก์สินค้า|add affiliate products?|add (a )?product link)$/i;
+  const findDlg = () => {
+    const heads = [...document.querySelectorAll("h1, h2, h3, span, div")].filter(el => el.children.length <= 1 && HEAD.test((el.innerText || "").trim()) && visible(el));
+    for (const h of heads.reverse()) {
+      let n = h, first = null;
+      for (let i = 0; i < 14 && n; i++, n = n.parentElement) {
+        if (!textInputs(n).length) continue;
+        first ||= n;
+        if (findBtn(SAVE, { root: n })) return n;      // container with the boxes AND the save button
+      }
+      if (first) return first;
+    }
+    return [...document.querySelectorAll('[role="dialog"]')].reverse().find(d => /แอฟฟิลิเอต|affiliate/i.test(d.innerText || "") && textInputs(d).length) || null;
+  };
+  const dlg = await waitFor(findDlg, 12);
+  if (!dlg) { log("no dialog; dialogs=" + [...document.querySelectorAll('[role="dialog"]')].map(d => JSON.stringify((d.innerText || "").replace(/\s+/g, " ").slice(0, 60))).join(" | ")); return manual("ไม่เจอหน้าต่าง เพิ่มสินค้าแอฟฟิลิเอต"); }
+  const inputs = textInputs(dlg);
+  log("dialog ok, inputs: " + inputs.map(i => JSON.stringify((i.getAttribute("aria-label") || i.placeholder || i.closest("label")?.innerText || "?").replace(/\s+/g, " ").slice(0, 30))).join(", "));
+  const urlIn = inputs.find(i => /\bURL\b/i.test((i.getAttribute("aria-label") || "") + " " + (i.placeholder || "") + " " + (i.closest("label")?.innerText || ""))) || inputs[0];
   if (!urlIn) return manual("ไม่เจอช่อง URL");
   typeInto(urlIn, opts.link);
+  await sleep(300);
+  if (urlIn.value !== opts.link) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(urlIn, opts.link); urlIn.dispatchEvent(new Event("input", { bubbles: true })); urlIn.dispatchEvent(new Event("change", { bubbles: true })); }
+  log("url value: " + JSON.stringify(urlIn.value));
   const nameIn = inputs.find(i => i !== urlIn);
   if (nameIn && opts.linkName) { await sleep(300); typeInto(nameIn, opts.linkName); }
   const save = await waitFor(() => { const b = findBtn(SAVE, { root: dlg }); return b && !disabled(b) ? b : null; }, 15);
-  if (!save) return manual("ปุ่ม บันทึก กดไม่ได้ (Facebook อาจไม่รับลิงก์นี้)");
+  if (!save) { log("save: " + (findBtn(SAVE, { root: dlg }) ? "disabled" : "not found") + " | " + JSON.stringify((dlg.innerText || "").replace(/\s+/g, " ").slice(0, 200))); return manual("ปุ่ม บันทึก กดไม่ได้ (Facebook อาจไม่รับลิงก์นี้)"); }
   click(save);
   const closed = await waitFor(() => !document.body.contains(dlg) || !visible(dlg), 15);
   if (!closed) return manual("Facebook ยังไม่ปิดหน้าต่างเพิ่มสินค้า — ตรวจข้อความในหน้าต่างนั้น");
