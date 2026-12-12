@@ -103,6 +103,15 @@ chrome.notifications.onClicked.addListener(async (id) => {
 async function postClip(id, platform) {
   const c = await getClip(id);
   if (!c) throw new Error("ไม่เจอไฟล์คลิปนี้แล้ว (เก็บไว้ 40 คลิปล่าสุด) — ทำคลิปใหม่จากหน้า 🎬");
+  // use the product's current affiliate link (it may have been made after the clip); make one if missing
+  const { products = [], settings = {} } = await chrome.storage.local.get(["products", "settings"]);
+  const p = products.find(x => x.id === c.productId);
+  c.link = p?.link || c.link || "";
+  if (!c.link && /^https?:/.test(p?.url || "")) {
+    const r = await makeAffiliateLink(p.url, settings.subId).catch(e => ({ error: e.message }));
+    if (r.link) { c.link = r.link; p.link = r.link; await chrome.storage.local.set({ products }); }
+  }
+  if (c.link) await putClip(c);
   if (platform === "telegram") { await tgSendClip(c); return { ok: true }; }
   if (platform === "fbreels") return postFacebook(c);
   throw new Error("ไม่รู้จักแพลตฟอร์ม " + platform);
@@ -261,6 +270,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "grab": return grabActiveTab();
       case "grabUrl": return grabUrl(msg.url);
       case "postClip": return postClip(msg.id, msg.platform);
+      case "fbResult": {
+        if (msg.addProduct && !msg.product && msg.error)
+          chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", priority: 2, requireInteraction: true,
+            title: "⚠️ Reels: ยังไม่ได้ใส่ลิงก์สินค้า", message: msg.error + "\nดูวิธีทำต่อในกล่องมุมขวาบนของหน้า Facebook" });
+        return { ok: true };
+      }
       case "openClip": return chrome.tabs.create({ url: "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "") }).then(() => ({ ok: true }));
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);

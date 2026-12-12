@@ -3,6 +3,8 @@
 // opts: {link, linkName, addProduct, autoPost}
 //   addProduct → press "ถัดไป", open "เพิ่มสินค้า" and add the affiliate link; autoPost → also press "โพสต์".
 async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
+  // tell the extension how it went (shown as a Chrome notification when the link didn't get in)
+  const report = (r) => { try { chrome.runtime?.sendMessage?.({ cmd: "fbResult", addProduct: !!opts.addProduct, ...r }); } catch (e) {} return r; };
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
 
@@ -52,14 +54,14 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   }
   if (!attached) {
     status("⚠️ หาช่องอัปโหลดไม่เจอ — ลากไฟล์คลิปจาก Downloads/AutoPostClips มาวางเอง แล้วกด 📋 คัดลอกแคปชัน");
-    return { ok: false, error: "no upload input" };
+    return report({ ok: false, error: "no upload input" });
   }
   status("✅ แนบคลิปแล้ว → กด <b>ถัดไป</b> จนถึงหน้าใส่คำอธิบาย ระบบจะใส่แคปชันให้เอง → ตรวจแล้วกด <b>เผยแพร่</b>");
 
   // 2) caption: wait (up to 10 min) for an empty description box, then type into it once
   let captioned = false;
   for (let t = 0; t < 600 && !captioned; t++) {
-    if (!document.body.contains(box)) return { ok: false, error: "closed" };
+    if (!document.body.contains(box)) return report({ ok: false, error: "closed" });
     const tb = [...document.querySelectorAll('[contenteditable="true"][role="textbox"], textarea')]
       .filter(el => el.id !== "aps-cap" && visible(el))
       .find(el => /คำอธิบาย|อธิบาย|describe|description|caption|reel|เขียนอะไร|what's on your mind/i.test(
@@ -77,10 +79,10 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
     }
     await sleep(1000);
   }
-  if (!captioned) return { ok: true, caption: false };
+  if (!captioned) return report({ ok: true, caption: false });
   if (!opts.addProduct) {
     status("✅ ใส่แคปชันแล้ว → กด <b>ถัดไป</b> ตรวจความถูกต้อง แล้วกด <b>โพสต์</b>");
-    return { ok: true, caption: true };
+    return report({ ok: true, caption: true });
   }
 
   // ---- helpers to find Facebook's buttons by their text ----
@@ -104,7 +106,7 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   };
   const NEXT = ["ถัดไป", "Next"], ADD = ["เพิ่มสินค้า", "Add product", "Add products"], SAVE = ["บันทึก", "Save"],
     POST = ["โพสต์", "Post", "เผยแพร่", "Publish", "แชร์", "Share"];
-  const manual = (why) => { status(`⚠️ ${why}<br>ทำต่อเอง: กด <b>ถัดไป</b> → <b>เพิ่มสินค้า</b> → วางลิงก์ (กด 📋 ด้านล่าง) → บันทึก → โพสต์`); addLinkCopy(); return { ok: true, caption: true, product: false }; };
+  const manual = (why) => { status(`⚠️ ${why}<br>ทำต่อเอง: กด <b>ถัดไป</b> → <b>เพิ่มสินค้า</b> → วางลิงก์ (กด 📋 ด้านล่าง) → บันทึก → โพสต์`); addLinkCopy(); return report({ ok: true, caption: true, product: false, error: why }); };
   const addLinkCopy = () => {
     if (!opts.link || box.querySelector("#aps-link")) return;
     const b = document.createElement("button");
@@ -147,7 +149,7 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   // 5) โพสต์ — automatically, or leave it to the owner
   if (!opts.autoPost) {
     status("✅ แนบคลิป ใส่แคปชัน และเพิ่มลิงก์สินค้าแล้ว<br>👉 ตรวจตัวอย่าง แล้วกด <b>โพสต์</b> เอง");
-    return { ok: true, caption: true, product: true };
+    return report({ ok: true, caption: true, product: true });
   }
   status("⏳ กำลังกด <b>โพสต์</b>…");
   await sleep(1500);
@@ -155,5 +157,5 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   if (!post) return manual("ปุ่ม โพสต์ ยังกดไม่ได้");
   click(post);
   status("🎉 กดโพสต์แล้ว — รอ Facebook ประมวลผลสักครู่ (อย่าเพิ่งปิดแท็บ)");
-  return { ok: true, caption: true, product: true, posted: true };
+  return report({ ok: true, caption: true, product: true, posted: true });
 }

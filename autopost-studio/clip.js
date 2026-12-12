@@ -596,9 +596,36 @@ async function showResult(blob, autoSave) {
   return filename;
 }
 // ---------- 📤 posting ----------
+// ---------- 🔗 affiliate link of the current product ----------
+function renderLink() {
+  $("cLink").value = P?.link || "";
+  $("cLinkNote").textContent = P?.link ? "✅ มีลิงก์แล้ว" : /^https?:/.test(P?.url || "")
+    ? "⚠️ ยังไม่มีลิงก์ — กด 🔗 สร้างลิงก์ (ตอนโพสต์ Facebook ระบบจะลองสร้างให้เองด้วย)"
+    : "⚠️ ยังไม่มีลิงก์ และสินค้านี้มาจากหน้าค้นหา Affiliate (ไม่มีลิงก์หน้าสินค้า) → ไปที่หน้า Affiliate กด \"เอา ลิงก์\" ที่สินค้านี้ แล้ววางในช่องนี้";
+  $("cLinkNote").style.color = P?.link ? "" : "#b45309";
+}
+$("cLink").addEventListener("change", async () => {
+  const v = $("cLink").value.trim();
+  if (v && !/^https?:\/\//.test(v)) return msg("ลิงก์ต้องขึ้นต้นด้วย https://", "err");
+  await patchProduct(P.id, { link: v });
+  renderLink();
+});
+$("cMkLink").addEventListener("click", async () => {
+  if (!/^https?:/.test(P?.url || "")) return renderLink();
+  $("cMkLink").disabled = true; $("cLinkNote").textContent = "กำลังสร้างลิงก์ (เปิดแท็บ Affiliate เบื้องหลังชั่วคราว)…";
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const r = await send({ cmd: "aff", url: P.url, subId: settings.subId });
+  $("cMkLink").disabled = false;
+  if (r?.link) await patchProduct(P.id, { link: r.link });
+  renderLink();
+  if (r?.error) { $("cLinkNote").textContent = "สร้างลิงก์ไม่ได้: " + r.error; }
+});
+
 $("postFb").addEventListener("click", async () => {
   if (!lastClipId) return;
-  if (!P.link) msg("⚠️ สินค้านี้ยังไม่มีลิงก์ Affiliate — สร้างลิงก์ในแผง (✍️ → 🔗 Affiliate) ก่อนโพสต์จะได้ค่าคอม", "err");
+  if (!P.link && $("fbProd").checked && !/^https?:/.test(P.url || "") &&
+      !confirm("สินค้านี้ยังไม่มีลิงก์ Affiliate — Reels จะไม่มีลิงก์ให้กดซื้อ\n\nวางลิงก์ในช่อง \"ลิงก์ Affiliate\" ก่อนดีกว่า\nกด OK เพื่อโพสต์ต่อโดยไม่มีลิงก์")) return;
+  msg(P.link || !/^https?:/.test(P.url || "") ? "📘 กำลังเปิด Facebook…" : "🔗 กำลังสร้างลิงก์ Affiliate แล้วเปิด Facebook…");
   const r = await send({ cmd: "postClip", id: lastClipId, platform: "fbreels" });
   if (r?.error) msg(r.error, "err");
 });
@@ -718,6 +745,7 @@ async function selectProduct(id) {
   $("out").hidden = true;
   S = P?.clipScript ? structuredClone(P.clipScript) : P ? templateClipScript(P) : { hook: "", scenes: [], cta: "", caption: "" };
   renderScript();
+  renderLink();
   if (P) await loadMedia(P);
 }
 $("prod").addEventListener("change", () => selectProduct($("prod").value));
