@@ -157,8 +157,10 @@ async function shopee(p) {
     await p.type(box, job.link); await humanPause(1200);
     await p.tapEl(await must(p, lbl("นำเข้า"), "ปุ่มนำเข้า"));
     // wait for the imported product row (has a ฿ price)
-    if (!(await p.waitFor('type == "XCUIElementTypeStaticText" AND label BEGINSWITH "฿" AND visible == 1', 20000)))
-      throw new Error("ลิงก์นี้นำเข้าสินค้าไม่ได้ (ลิงก์ผิด หรือสินค้าไม่อยู่ในโปรแกรม Affiliate)");
+    // the imported product shows up as one row element whose label holds "name ฿price ขายแล้ว n ชิ้น"
+    const row = await p.waitFor('label CONTAINS "฿" AND label CONTAINS "ขายแล้ว" AND visible == 1', 20000);
+    if (!row) throw new Error("ลิงก์นี้นำเข้าสินค้าไม่ได้ (ลิงก์ผิด หรือสินค้าไม่อยู่ในโปรแกรม Affiliate)");
+    product = String(await p.attr(row, "label") || "").replace(/^.*รายการสินค้า\s*/, "").split("฿")[0].trim();
     await humanPause(1000);
     await p.tapEl(await must(p, lbl("เลือกทั้งหมด"), "ปุ่มเลือกทั้งหมด")); await humanPause(900);
     const add = (await p.rects('label == "เพิ่ม" AND visible == 1')).sort((a, b) => b.y - a.y)[0];
@@ -167,10 +169,6 @@ async function shopee(p) {
     await must(p, lbl("เพิ่มแคปชั่น"), "หน้าเพิ่มแคปชั่น (หลังเพิ่มสินค้า)", 20000);
     const price = await p.waitFor('type == "XCUIElementTypeStaticText" AND label BEGINSWITH "฿" AND visible == 1', 8000);
     if (!price) throw new Error("ใส่สินค้าไม่สำเร็จ (ไม่เห็นสินค้าในหน้าโพสต์)");
-    const rows = await p.rects('type == "XCUIElementTypeStaticText" AND visible == 1');
-    const pr = await p.rect(price);
-    product = (rows.filter((r) => r.y < pr.y && r.y > pr.y - 70).sort((a, b) => a.y - b.y)[0] || {}).el || "";
-    product = product ? String(await p.attr(product, "label") || "") : "";
     await humanPause(1200);
   }
 
