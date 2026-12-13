@@ -50,8 +50,10 @@ final class DropModel: ObservableObject {
             PHPhotoLibrary.shared().performChanges({
                 PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: f)
             }) { ok, err in
-                if ok { saved.append(f.lastPathComponent); try? FileManager.default.removeItem(at: f) }
-                else { lastError = err?.localizedDescription ?? "save failed" }
+                if ok { saved.append(f.lastPathComponent) }
+                else { lastError = "\(f.lastPathComponent): " + (err?.localizedDescription ?? "save failed") }
+                // never keep a file around: a broken one (e.g. a half-copied clip) would fail again on every run
+                try? FileManager.default.removeItem(at: f)
                 group.leave()
             }
             group.wait()

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.0",
+  "version": "0.8.1",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "ใหม่: 📱 โพสต์ Shopee Video ผ่าน iPhone ที่เสียบสายกับ Mac — ส่งคลิปเข้าอัลบั้ม เปิดแอป Shopee เลือกคลิป ปักตะกร้าจากลิงก์ Affiliate ใส่แคปชัน ติดป้าย AI แล้วกดโพสต์ให้ (หรือรอให้กดเอง) มีปุ่มในหน้าทำคลิป + คิวอัตโนมัติ จำกัดจำนวนต่อวันและช่วงเวลาโพสต์"
+  "notes": "📱 Shopee Video (iPhone): ถ้าส่งคลิปเข้า iPhone ไม่ติด (จอล็อก/กำลังตื่น) จะลองใหม่เองก่อน และแจ้งสาเหตุจริง; แอป AutoPost Drop ไม่ค้างไฟล์ที่เสียไว้ (แก้ข้อความ PHPhotosErrorDomain 3302)"
 }

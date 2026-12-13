@@ -23,7 +23,10 @@ function status(state, msg, extra = {}) {
   fs.writeFileSync(STATUS, JSON.stringify({ jobId: job.id, state, msg, at: Date.now(), ...extra }));
   log(state, msg);
 }
-const xc = (args, opts = {}) => execFileSync("xcrun", args, { encoding: "utf8", timeout: 180000, ...opts });
+function xc(args, opts = {}) {
+  try { return execFileSync("xcrun", args, { encoding: "utf8", timeout: 180000, stdio: ["ignore", "pipe", "pipe"], ...opts }); }
+  catch (e) { throw new Error(`devicectl ${args[1]} ${args[2]}: ` + String(e.stderr || e.stdout || e.message).trim().split("\n").slice(-3).join(" ")); }
+}
 
 // ---------- 1. clip → iPhone Photos (via the AutoPost Drop helper app) ----------
 function buildDrop(udid) {
@@ -46,7 +49,15 @@ async function dropClip(udid, file) {
     xc(["devicectl", "device", "copy", "to", "--device", udid, ...cont, "--source", src, "--destination", dest]);
     xc(["devicectl", "device", "process", "launch", "--device", udid, "--terminate-existing", cfg.dropBundle]);
   };
-  try { run(); } catch (e) { log("drop failed, rebuilding:", e.message); buildDrop(udid); run(); }
+  // the copy fails while the phone is locked / waking up → retry a few times before assuming the app expired
+  let err = null;
+  for (let i = 0; i < 3; i++) {
+    try { run(); err = null; break; } catch (e) { err = e; log("drop try", i + 1, e.message); await sleep(4000); }
+  }
+  if (err) {
+    if (/locked|passcode|unlock/i.test(err.message)) throw new Error("ปลดล็อกจอ iPhone แล้วลองใหม่");
+    buildDrop(udid); run();
+  }
   const t0 = Date.now() / 1000 - 5;
   const out = path.join(PHONE, "drop-result.json");
   for (let i = 0; i < 20; i++) {
