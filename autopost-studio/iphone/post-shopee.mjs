@@ -157,8 +157,8 @@ async function shopee(p) {
     await p.type(box, job.link); await humanPause(1200);
     await p.tapEl(await must(p, lbl("นำเข้า"), "ปุ่มนำเข้า"));
     // wait for the imported product row (has a ฿ price)
-    // the imported product shows up as one row element whose label holds "name ฿price ขายแล้ว n ชิ้น"
-    const row = await p.waitFor('label CONTAINS "฿" AND label CONTAINS "ขายแล้ว" AND visible == 1', 20000);
+    // the imported product shows up as one row element whose label holds "name ฿price [ขายแล้ว n ชิ้น]"
+    const row = await p.waitFor('label CONTAINS "฿" AND NOT (label CONTAINS "รายการสินค้า") AND NOT (label CONTAINS "click to get back") AND visible == 1', 20000);
     if (!row) throw new Error("ลิงก์นี้นำเข้าสินค้าไม่ได้ (ลิงก์ผิด หรือสินค้าไม่อยู่ในโปรแกรม Affiliate)");
     product = String(await p.attr(row, "label") || "").replace(/^.*รายการสินค้า\s*/, "").split("฿")[0].trim();
     await humanPause(1000);
