@@ -1,0 +1,220 @@
+// Posts a clip to Shopee Video on the owner's iPhone (USB) — run by the Native Messaging host (tools/host.sh).
+// usage: node post-shopee.mjs job.json
+//   job = { id, file, link, caption, auto, aiLabel }
+// Steps: copy the clip into the "AutoPost Drop" helper app → it saves it to Photos → start WebDriverAgent →
+// Shopee: Live & Video → create → คลังภาพ → วิดีโอ → newest clip → ถัดไป ×2 → เพิ่มสินค้า → 🔗 link → นำเข้า →
+// เลือกทั้งหมด → เพิ่ม → caption → (AI label) → โพสต์ only when job.auto.
+// Progress goes to ~/AutoPostPhone/status.json (read by host.sh "shopeeStatus").
+// Machine-specific values (Apple team id, bundle ids, WDA project path) live in ~/AutoPostPhone/config.json.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+import { WDA, findPhone, sleep, humanPause } from "./wda.mjs";
+
+const PHONE = path.join(os.homedir(), "AutoPostPhone");
+const STATUS = path.join(PHONE, "status.json");
+const SHOPEE = "com.beeasy.shopee.th";
+const cfg = JSON.parse(fs.readFileSync(path.join(PHONE, "config.json"), "utf8"));
+const job = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+
+const log = (...a) => fs.appendFileSync(path.join(PHONE, "post.log"), `${new Date().toISOString()} [${job.id}] ${a.join(" ")}\n`);
+function status(state, msg, extra = {}) {
+  fs.writeFileSync(STATUS, JSON.stringify({ jobId: job.id, state, msg, at: Date.now(), ...extra }));
+  log(state, msg);
+}
+const xc = (args, opts = {}) => execFileSync("xcrun", args, { encoding: "utf8", timeout: 180000, ...opts });
+
+// ---------- 1. clip → iPhone Photos (via the AutoPost Drop helper app) ----------
+function buildDrop(udid) {
+  status("running", "เซ็นแอปตัวช่วยใหม่ (ทุก 7 วัน)…");
+  execFileSync("xcodebuild", ["-project", path.join(PHONE, "drop/AutoPostDrop.xcodeproj"), "-scheme", "AutoPostDrop",
+    "-destination", "id=" + udid, "-derivedDataPath", path.join(PHONE, "drop-build"), "-allowProvisioningUpdates", "build"],
+    { stdio: "ignore", timeout: 600000 });
+  xc(["devicectl", "device", "install", "app", "--device", udid, path.join(PHONE, "drop-build/Build/Products/Debug-iphoneos/AutoPostDrop.app")]);
+}
+async function dropClip(udid, file) {
+  let src = file;
+  if (!/\.(mp4|mov|m4v)$/i.test(file)) {                 // webm → mp4 for Photos
+    src = path.join(PHONE, `clip-${job.id}.mp4`);
+    execFileSync(cfg.ffmpeg || "ffmpeg", ["-y", "-loglevel", "error", "-i", file, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", src], { timeout: 300000 });
+  }
+  const dest = `Documents/inbox/ap-${job.id}.mp4`;
+  const cont = ["--domain-type", "appDataContainer", "--domain-identifier", cfg.dropBundle];
+  const run = () => {
+    xc(["devicectl", "device", "copy", "to", "--device", udid, ...cont, "--source", src, "--destination", dest]);
+    xc(["devicectl", "device", "process", "launch", "--device", udid, "--terminate-existing", cfg.dropBundle]);
+  };
+  try { run(); } catch (e) { log("drop failed, rebuilding:", e.message); buildDrop(udid); run(); }
+  const t0 = Date.now() / 1000 - 5;
+  const out = path.join(PHONE, "drop-result.json");
+  for (let i = 0; i < 20; i++) {
+    await sleep(1500);
+    try {
+      fs.rmSync(out, { force: true });
+      xc(["devicectl", "device", "copy", "from", "--device", udid, ...cont, "--source", "Documents/result.json", "--destination", out]);
+      const r = JSON.parse(fs.readFileSync(out, "utf8"));
+      if (r.at >= t0) {
+        if (r.saved?.includes(`ap-${job.id}.mp4`)) return;
+        if (r.error) throw new Error("บันทึกคลิปลงอัลบั้มไม่ได้: " + r.error);
+      }
+    } catch (e) { if (/บันทึกคลิป/.test(e.message)) throw e; }
+  }
+  throw new Error("แอป AutoPost Drop ไม่ตอบ — ปลดล็อกจอ iPhone แล้วลองใหม่");
+}
+
+// ---------- 2. WebDriverAgent ----------
+function wdaArgs(udid, action) {
+  return [action, "-project", cfg.wdaProject, "-scheme", "WebDriverAgentRunner", "-destination", "id=" + udid,
+    "-derivedDataPath", path.join(PHONE, "wda-build"), "-allowProvisioningUpdates",
+    "DEVELOPMENT_TEAM=" + cfg.team, "PRODUCT_BUNDLE_IDENTIFIER=" + cfg.wdaBundle];
+}
+function startWDA(udid) {
+  const logFile = path.join(PHONE, "wda-run.log");
+  fs.writeFileSync(logFile, "");
+  const fd = fs.openSync(logFile, "a");
+  const proc = spawn("xcodebuild", wdaArgs(udid, "test-without-building"), { stdio: ["ignore", fd, fd] });
+  return new Promise((resolve, reject) => {
+    const t = setInterval(() => {
+      const txt = fs.readFileSync(logFile, "utf8");
+      if (/ServerURLHere/.test(txt)) { clearInterval(t); resolve(proc); }
+      else if (/Testing failed|\*\* TEST EXECUTE FAILED|BUILD FAILED/.test(txt) || proc.exitCode !== null) {
+        clearInterval(t); proc.kill();
+        reject(new Error((txt.match(/(not trusted|expired|Timed out while enabling automation mode|Unable to launch[^\n]*|error:[^\n]*|Locked[^\n]*)/i) || [, "WDA failed"])[1]));
+      }
+    }, 1000);
+    setTimeout(() => { clearInterval(t); proc.kill(); reject(new Error("WDA start timeout")); }, 150000);
+  });
+}
+async function wda(udid) {
+  try { return await startWDA(udid); }
+  catch (e) {
+    log("WDA:", e.message);
+    if (/not trusted/i.test(e.message)) throw new Error("iPhone ยังไม่เชื่อถือแอปผู้พัฒนา: ตั้งค่า → ทั่วไป → การจัดการ VPN และอุปกรณ์ → เชื่อถือ");
+    if (/automation mode|Locked/i.test(e.message)) throw new Error("ปลดล็อกจอ iPhone และเปิด ตั้งค่า → นักพัฒนา → Enable UI Automation");
+    status("running", "เซ็นตัวควบคุม iPhone ใหม่ (ทุก 7 วัน)…");
+    execFileSync("xcodebuild", wdaArgs(udid, "build-for-testing"), { stdio: "ignore", timeout: 900000 });
+    return await startWDA(udid);
+  }
+}
+
+// ---------- 3. Shopee app ----------
+const lbl = (t) => `label == "${t}" AND visible == 1`;
+async function must(p, q, what, ms = 15000) {
+  const el = await p.waitFor(q, ms);
+  if (!el) { await p.screenshot(path.join(PHONE, "fail.png")).catch(() => {}); throw new Error("ไม่เจอ " + what + " ในแอป Shopee (ดูภาพ ~/AutoPostPhone/fail.png)"); }
+  return el;
+}
+async function shopee(p) {
+  const { width: W, height: H } = await p.size();
+  const sx = W / 393, sy = H / 852;                       // coordinates measured on a 393×852 screen
+  const at = (x, y) => p.tap(x * sx, y * sy);
+
+  status("running", "เปิดแอป Shopee…");
+  await p.terminate(SHOPEE); await humanPause(1500);
+  await p.activate(SHOPEE); await sleep(5000);
+  await p.tapEl(await must(p, [lbl("Live & Video"), 'type == "XCUIElementTypeStaticText" AND label CONTAINS "Video" AND visible == 1'], "แท็บ Live & Video", 20000));
+  await humanPause(2500);
+  const create = await must(p, 'name == "click top right create icon"', "ปุ่มสร้างวิดีโอ");
+  await p.tapEl(create); await humanPause(2500);
+
+  status("running", "เลือกคลิปจากคลังภาพ…");
+  await p.tapEl(await must(p, lbl("คลังภาพ"), "ปุ่มคลังภาพ")); await humanPause(2000);
+  const vidTab = (await p.rects('type == "XCUIElementTypeButton" AND label == "วิดีโอ" AND visible == 1')).find((r) => r.y < 250 * sy);
+  if (vidTab) { await p.tap(vidTab.x + vidTab.width / 2, vidTab.y + vidTab.height / 2); await humanPause(1500); }
+  await at(81, 174);                                     // selection circle of the newest item
+  await humanPause(1200);
+  await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "ปุ่มถัดไป (คลังภาพ)"));
+  await must(p, [lbl("ตัด"), lbl("ฟิลเตอร์")], "หน้าตัดต่อ", 30000);
+  await humanPause(1500);
+  await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "ปุ่มถัดไป (ตัดต่อ)"));
+  await must(p, lbl("เพิ่มแคปชั่น"), "หน้าเพิ่มแคปชั่น", 30000);
+  await humanPause(1500);
+
+  let product = "";
+  if (job.link) {
+    status("running", "ปักตะกร้าสินค้าจากลิงก์…");
+    await at(275, 293); await humanPause(2500);          // "เพิ่มสินค้า" row
+    await must(p, lbl("เพิ่มสินค้า"), "หน้าเพิ่มสินค้า");
+    await at(365, 76); await humanPause(2000);           // 🔗 enter product links
+    await must(p, lbl("กรอกลิงก์สินค้า"), "หน้ากรอกลิงก์สินค้า");
+    const box = await must(p, 'type == "XCUIElementTypeTextView" AND visible == 1', "ช่องลิงก์สินค้า");
+    await p.click(box); await humanPause(800);
+    await p.type(box, job.link); await humanPause(1200);
+    await p.tapEl(await must(p, lbl("นำเข้า"), "ปุ่มนำเข้า"));
+    // wait for the imported product row (has a ฿ price)
+    if (!(await p.waitFor('type == "XCUIElementTypeStaticText" AND label BEGINSWITH "฿" AND visible == 1', 20000)))
+      throw new Error("ลิงก์นี้นำเข้าสินค้าไม่ได้ (ลิงก์ผิด หรือสินค้าไม่อยู่ในโปรแกรม Affiliate)");
+    await humanPause(1000);
+    await p.tapEl(await must(p, lbl("เลือกทั้งหมด"), "ปุ่มเลือกทั้งหมด")); await humanPause(900);
+    const add = (await p.rects('label == "เพิ่ม" AND visible == 1')).sort((a, b) => b.y - a.y)[0];
+    if (!add) throw new Error("ไม่เจอปุ่ม เพิ่ม สินค้า");
+    await p.tap(add.x + add.width / 2, add.y + add.height / 2);
+    await must(p, lbl("เพิ่มแคปชั่น"), "หน้าเพิ่มแคปชั่น (หลังเพิ่มสินค้า)", 20000);
+    const price = await p.waitFor('type == "XCUIElementTypeStaticText" AND label BEGINSWITH "฿" AND visible == 1', 8000);
+    if (!price) throw new Error("ใส่สินค้าไม่สำเร็จ (ไม่เห็นสินค้าในหน้าโพสต์)");
+    const rows = await p.rects('type == "XCUIElementTypeStaticText" AND visible == 1');
+    const pr = await p.rect(price);
+    product = (rows.filter((r) => r.y < pr.y && r.y > pr.y - 70).sort((a, b) => a.y - b.y)[0] || {}).el || "";
+    product = product ? String(await p.attr(product, "label") || "") : "";
+    await humanPause(1200);
+  }
+
+  if (job.caption) {
+    status("running", "ใส่แคปชัน…");
+    const tv = await must(p, 'type == "XCUIElementTypeTextView" AND visible == 1', "ช่องแคปชัน");
+    await p.click(tv); await humanPause(800);
+    await p.type(tv, job.caption); await humanPause(1200);
+    const done = await p.waitFor([lbl("เสร็จสิ้น"), lbl("Done"), 'type == "XCUIElementTypeButton" AND label == "เสร็จ"'], 1500);
+    if (done) await p.click(done); else await at(196, 60); // tap the title bar to close the keyboard
+    await humanPause(1000);
+  }
+
+  if (job.aiLabel !== false) {                           // "ระบุว่าเป็นเนื้อหาที่สร้างโดย AI" (AI voice / script)
+    const t = await p.waitFor('label CONTAINS "สร้างโดย AI" AND visible == 1', 3000);
+    if (t) {
+      const tr = await p.rect(t);
+      const sw = (await p.rects('type == "XCUIElementTypeSwitch" AND visible == 1')).sort((a, b) => Math.abs(a.y - tr.y) - Math.abs(b.y - tr.y))[0];
+      if (sw && Math.abs(sw.y - tr.y) < 80 * sy && String(await p.attr(sw.el, "value")) !== "1") { await p.click(sw.el); await humanPause(1200); }
+    }
+  }
+
+  if (!job.auto) return { state: "ready", msg: "พร้อมโพสต์แล้ว — ตรวจบน iPhone แล้วกด โพสต์ เอง", product };
+  status("running", "กดโพสต์…");
+  await humanPause(2000);
+  await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label == "โพสต์" AND visible == 1', "ปุ่มโพสต์"));
+  for (let i = 0; i < 40; i++) {                         // the caption page closes once Shopee accepts the post
+    await sleep(1500);
+    if (!(await p.find("predicate string", lbl("เพิ่มแคปชั่น")))) return { state: "posted", msg: "โพสต์ Shopee Video แล้ว", product };
+  }
+  throw new Error("กดโพสต์แล้วแต่หน้าโพสต์ไม่ปิด — ดูบน iPhone");
+}
+
+// ---------- main ----------
+const LOCK = path.join(PHONE, "job.lock");
+let proc = null, p = null, locked = false;
+try {
+  try { fs.mkdirSync(LOCK); } catch {
+    if (Date.now() - fs.statSync(LOCK).mtimeMs < 15 * 60e3) throw new Error("มีงานโพสต์ iPhone ค้างอยู่ รอให้เสร็จก่อน");
+  }
+  locked = true;
+  status("running", "หา iPhone…");
+  const { udid, tunnelIP } = findPhone();
+  if (!fs.existsSync(job.file)) throw new Error("ไม่เจอไฟล์คลิป " + job.file);
+  status("running", "ส่งคลิปเข้าอัลบั้ม iPhone…");
+  await dropClip(udid, job.file);
+  status("running", "เปิดตัวควบคุม iPhone…");
+  proc = await wda(udid);
+  const ip = tunnelIP || findPhone().tunnelIP;
+  p = await new WDA(`http://[${ip}]:8100`).open();
+  const r = await shopee(p);
+  status(r.state, r.msg, { product: r.product });
+} catch (e) {
+  status("error", String(e.message || e));
+} finally {
+  if (p) await p.close();
+  if (proc) proc.kill();
+  if (locked) fs.rmSync(LOCK, { recursive: true, force: true });
+  if (job.file.startsWith(path.join(os.homedir(), "Downloads/AutoPostClips/iphone/"))) fs.rmSync(job.file, { force: true });
+  fs.rmSync(path.join(PHONE, `clip-${job.id}.mp4`), { force: true });
+}
