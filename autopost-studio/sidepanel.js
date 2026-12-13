@@ -393,7 +393,7 @@ function renderCaptions() {
       <textarea>${esc(captions[k])}</textarea>
       <div class="row">
         <button class="sm btn" data-act="copy">📋 คัดลอก</button>
-        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
+        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : q.platform === "shopeeip" ? "📱 โพสต์ผ่าน iPhone เลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
         <button class="sm" data-act="del" title="ลบแคปชันนี้">🗑</button>
       </div>
     </div>`).join("");
@@ -490,7 +490,7 @@ function renderQueue() {
             ${q.status === "done" ? "✅ โพสต์แล้ว" : q.status === "due" ? "🔴 ถึงเวลาแล้ว" : "🕒"} ${fmtTime(q.at)}${q.note ? `<div class="small muted">${esc(q.note)}</div>` : ""}</div></div></div>
       <div class="row">
         <button class="sm btn" data-act="copy">📋 คัดลอก</button>
-        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
+        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : q.platform === "shopeeip" ? "📱 โพสต์ผ่าน iPhone เลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
         ${q.status !== "done" ? '<button class="sm" data-act="done">✅ โพสต์แล้ว</button>' : ""}
         <button class="sm" data-act="del">🗑</button>
       </div>
@@ -509,6 +509,7 @@ $("qList").addEventListener("click", async (e) => {
     b.disabled = false;
     if (r?.error) { q.note = r.error; }
     else if (q.platform === "telegram") { q.status = "done"; q.note = "ส่งเข้ามือถือแล้ว"; }
+    else if (q.platform === "shopeeip") { q.status = "done"; q.note = "ส่งงานให้ iPhone แล้ว"; }
     await saveQueue(); return renderQueue();
   }
   if (a === "open") { await copy(q.caption); return send({ cmd: "openUpload", platform: q.platform }); }

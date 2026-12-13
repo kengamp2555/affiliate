@@ -85,6 +85,12 @@
       <label class="check"><input type="checkbox" id="fbProd" checked> 📘 Facebook: กด "ถัดไป" + เพิ่มลิงก์สินค้าแอฟฟิลิเอตให้</label>
       <label class="check"><input type="checkbox" id="fbAuto"> 📘 Facebook: กด "โพสต์" ให้เลย (ไม่ติ๊ก = รอให้ฉันตรวจแล้วกดเอง)</label>
       <label class="check"><input type="checkbox" id="afFb"> 📘 เพิ่มเข้าคิวโพสต์ Facebook Reels</label>
+      <label class="check"><input type="checkbox" id="afSp"> 📱 เพิ่มเข้าคิว Shopee Video ผ่าน iPhone (เสียบสายกับ Mac)</label>
+      <label class="check"><input type="checkbox" id="spAuto"> 📱 Shopee: กด "โพสต์" ให้เลย (ไม่ติ๊ก = ทำให้ถึงหน้าสุดท้าย แล้วรอฉันกดบน iPhone)</label>
+      <div class="row">
+        <div><label>Shopee สูงสุด/วัน</label><input type="number" id="spMax" value="5" min="1" max="30" style="width:80px"></div>
+        <div class="grow"><label>Shopee โพสต์ได้ช่วงเวลา</label><input type="text" id="spHours" value="8-22" style="width:90px"></div>
+      </div>
       <div class="row" id="afFbOpts">
         <div class="grow"><label>เริ่มโพสต์</label><input type="datetime-local" id="afStart"></div>
         <div><label>ห่างกัน (นาที)</label><input type="number" id="afGap" value="60" min="0" style="width:80px"></div>
@@ -123,6 +129,7 @@
       <div class="row">
         <button id="postFb" class="grow">📘 โพสต์ Facebook Reels</button>
         <button id="postTg" class="grow">📱 ส่งเข้ามือถือ</button>
+        <button id="postSp" class="grow">📱 โพสต์ Shopee Video (iPhone)</button>
       </div>
       <div class="row" id="uploads"></div>
     </div>
