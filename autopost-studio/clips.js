@@ -2,7 +2,8 @@
 // Used by clip.js (page), sidepanel.js and background.js (service worker).
 const CLIP_TARGETS = {
   fbreels:  { name: "Facebook Reels", icon: "📘" },
-  telegram: { name: "มือถือ (Telegram → Shopee Video)", icon: "📱" }
+  telegram: { name: "มือถือ (Telegram → Shopee Video)", icon: "📱" },
+  shopeeip: { name: "Shopee Video (iPhone ต่อ Mac)", icon: "📱" }
 };
 
 function clipDB() {

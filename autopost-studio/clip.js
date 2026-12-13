@@ -636,6 +636,20 @@ $("postTg").addEventListener("click", async () => {
   catch (e) { msg("ส่งไม่สำเร็จ: " + e.message, "err"); }
   $("postTg").disabled = false;
 });
+$("postSp").addEventListener("click", async () => {
+  if (!lastClipId) return;
+  if (!P.link && !/^https?:/.test(P.url || "") &&
+      !confirm("สินค้านี้ยังไม่มีลิงก์ Affiliate — คลิปจะไม่มีตะกร้าสินค้า\n\nวางลิงก์ในช่อง \"ลิงก์ Affiliate\" ก่อนดีกว่า\nกด OK เพื่อโพสต์ต่อโดยไม่มีตะกร้า")) return;
+  $("postSp").disabled = true; msg("📱 กำลังส่งงานไป iPhone…");
+  const r = await send({ cmd: "postClip", id: lastClipId, platform: "shopeeip" });
+  $("postSp").disabled = false;
+  if (r?.error) msg(r.error, "err");
+});
+// progress of the iPhone job (background polls the Mac helper and stores spStatus)
+chrome.storage.onChanged.addListener((ch) => {
+  const st = ch.spStatus?.newValue;
+  if (st) msg("📱 Shopee (iPhone): " + st.msg, st.state === "error" ? "err" : /ready|posted/.test(st.state) ? "ok" : "");
+});
 // After-clip actions (manual 🎬 and ⚡ auto). n = index in the batch (for queue spacing)
 async function afterClip(n) {
   const notes = [];
@@ -653,7 +667,17 @@ async function afterClip(n) {
     send({ cmd: "queueChanged" });
     notes.push("📘 เข้าคิว Facebook " + new Date(at).toLocaleString("th-TH", { hour12: false, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }));
   }
-  if ($("afFb").checked && !P.link) notes.push("⚠️ ยังไม่มีลิงก์ Affiliate");
+  if ($("afSp").checked) {
+    const start = Math.max(Date.now(), new Date($("afStart").value).getTime() || Date.now());
+    const at = start + n * Math.max(0, +$("afGap").value || 0) * 60000;
+    const { queue = [] } = await chrome.storage.local.get("queue");
+    queue.push({ id: lastClipId + "s", productId: P.id, title: P.title, image: P.images?.[0] || "", platform: "shopeeip",
+      caption: S.caption || "", clipId: lastClipId, at, status: "wait" });
+    await chrome.storage.local.set({ queue });
+    send({ cmd: "queueChanged" });
+    notes.push("📱 เข้าคิว Shopee Video " + new Date(at).toLocaleString("th-TH", { hour12: false, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }));
+  }
+  if (($("afFb").checked || $("afSp").checked) && !P.link) notes.push("⚠️ ยังไม่มีลิงก์ Affiliate");
   return notes;
 }
 (async () => {
@@ -663,13 +687,18 @@ async function afterClip(n) {
   $("afGap").value = settings.clipFbGap ?? 60;
   $("fbProd").checked = settings.fbAddProduct !== false;
   $("fbAuto").checked = !!settings.fbAutoPost;
+  $("afSp").checked = !!settings.clipAfterSp;
+  $("spAuto").checked = !!settings.spAutoPost;
+  $("spMax").value = settings.spMaxDay || 5;
+  $("spHours").value = settings.spHours || "8-22";
   const d = new Date(Date.now() + 10 * 60000);
   $("afStart").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 })();
-for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto"]) $(id).addEventListener("change", async () => {
+for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto", "afSp", "spAuto", "spMax", "spHours"]) $(id).addEventListener("change", async () => {
   const { settings = {} } = await chrome.storage.local.get("settings");
   await chrome.storage.local.set({ settings: { ...settings, clipAfterTg: $("afTg").checked, clipAfterFb: $("afFb").checked, clipFbGap: +$("afGap").value,
-    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked } });
+    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked, clipAfterSp: $("afSp").checked, spAutoPost: $("spAuto").checked,
+    spMaxDay: Math.max(1, +$("spMax").value || 5), spHours: $("spHours").value.trim() || "8-22" } });
 });
 
 $("copyCap").addEventListener("click", async () => {
@@ -679,7 +708,7 @@ $("copyCap").addEventListener("click", async () => {
 });
 
 function lock(on) {
-  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs", "postFb", "postTg"]) $(id).disabled = on;
+  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs", "postFb", "postTg", "postSp"]) $(id).disabled = on;
   $("stop").hidden = !on;
   chrome.storage.session.set({ busyUntil: on ? Date.now() + 30 * 60e3 : 0 }).catch(() => {});
 }

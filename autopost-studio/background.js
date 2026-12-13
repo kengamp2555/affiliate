@@ -60,11 +60,20 @@ async function reloadIfFilesChanged() {
 async function queueTick() {
   const { queue = [] } = await chrome.storage.local.get("queue");
   const now = Date.now();
-  let changed = false;
+  let changed = false, startedSp = false;
   for (const q of queue) {
     if (q.status === "wait" && q.at <= now) {
       q.status = "due";
       changed = true;
+      if (q.clipId && q.platform === "shopeeip") {   // fully automatic through the iPhone, within limits
+        const { settings = {}, spLog = [], spStatus } = await chrome.storage.local.get(["settings", "spLog", "spStatus"]);
+        const busy = spStatus?.state === "running" && Date.now() - spStatus.at < 10 * 60e3;
+        const later = busy || startedSp ? Date.now() + (3 + Math.random() * 4) * 60e3 : spNextSlot(settings, spLog);
+        if (later) { q.status = "wait"; q.at = later; continue; }
+        startedSp = true;
+        try { await postClip(q.clipId, "shopeeip"); q.status = "done"; q.note = "ส่งงานให้ iPhone แล้ว"; continue; }
+        catch (e) { q.note = "ไม่สำเร็จ: " + (e.message || e); }
+      }
       if (q.clipId && q.platform === "telegram") {   // fully automatic: send the clip to the phone
         try { await postClip(q.clipId, "telegram"); q.status = "done"; q.note = "ส่งเข้ามือถือแล้ว"; continue; }
         catch (e) { q.note = "ส่งไม่สำเร็จ: " + (e.message || e); }
@@ -114,7 +123,90 @@ async function postClip(id, platform) {
   if (c.link) await putClip(c);
   if (platform === "telegram") { await tgSendClip(c); return { ok: true }; }
   if (platform === "fbreels") return postFacebook(c);
+  if (platform === "shopeeip") return postShopeeIphone(c);
   throw new Error("ไม่รู้จักแพลตฟอร์ม " + platform);
+}
+
+// ---------- 📱 Shopee Video through the iPhone plugged into this Mac ----------
+// The clip is written to Downloads/AutoPostClips/iphone/, then the Native Messaging host (tools/host.sh)
+// starts iphone/post-shopee.mjs (WebDriverAgent drives the Shopee app). Progress is polled into storage spStatus.
+const HOST = "com.kengamp.autopost";
+const spToday = (log) => log.filter(t => new Date(t).toDateString() === new Date().toDateString()).length;
+function shopeeCaption(c) {
+  const all = (c.caption || "").replace(/\s+/g, " ").trim();
+  if (all.length <= 150) return all;
+  const tags = (all.match(/#[^\s#]+/g) || []).join(" ");
+  const text = all.replace(/#[^\s#]+/g, "").replace(/\s+/g, " ").trim();
+  const keepTags = tags.length > 60 ? tags.slice(0, tags.lastIndexOf(" ", 60) > 0 ? tags.lastIndexOf(" ", 60) : 60) : tags;
+  const room = 148 - keepTags.length;
+  return ((text.length > room ? text.slice(0, room - 1).replace(/\s\S*$/, "") + "…" : text) + " " + keepTags).trim().slice(0, 150);
+}
+async function clipToDisk(c) {
+  const mime = (c.mime || c.blob.type || "video/mp4").split(";")[0];
+  const buf = new Uint8Array(await c.blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  const id = await chrome.downloads.download({ url: `data:${mime};base64,${btoa(bin)}`, saveAs: false, conflictAction: "overwrite",
+    filename: `AutoPostClips/iphone/${c.id}.${/mp4/.test(mime) ? "mp4" : "webm"}` });
+  for (let i = 0; i < 120; i++) {
+    const [d] = await chrome.downloads.search({ id });
+    if (d?.state === "complete") { chrome.downloads.erase({ id }).catch(() => {}); return d.filename; }
+    if (d?.state === "interrupted") throw new Error("เขียนไฟล์คลิปไม่ได้: " + d.error);
+    await new Promise(r => setTimeout(r, 500));
+  }
+  throw new Error("เขียนไฟล์คลิปไม่ทัน");
+}
+async function postShopeeIphone(c) {
+  const { settings = {}, spLog = [], spStatus } = await chrome.storage.local.get(["settings", "spLog", "spStatus"]);
+  if (spStatus?.state === "running" && Date.now() - spStatus.at < 10 * 60e3) throw new Error("iPhone กำลังโพสต์คลิปอื่นอยู่ รอให้เสร็จก่อน");
+  const max = +settings.spMaxDay || 5;
+  if (spToday(spLog) >= max) throw new Error(`วันนี้โพสต์ Shopee Video ไปแล้ว ${spToday(spLog)} คลิป (ตั้งไว้สูงสุด ${max}/วัน เพื่อไม่ให้ Shopee มองว่าเป็นบอท)`);
+  const file = await clipToDisk(c);
+  const jobId = c.id + "-" + Date.now().toString(36);
+  let r;
+  try {
+    r = await chrome.runtime.sendNativeMessage(HOST, { cmd: "shopeeVideo", id: jobId, file, link: c.link || "",
+      caption: shopeeCaption(c), auto: !!settings.spAutoPost, aiLabel: settings.spAiLabel !== false });
+  } catch (e) {
+    throw new Error("ติดต่อตัวช่วยบน Mac ไม่ได้ (ใช้ได้เฉพาะ Mac ที่ติดตั้งด้วย mac-install.sh): " + (e.message || e));
+  }
+  if (!r?.ok) throw new Error(r?.error || "ตัวช่วยบน Mac ไม่รับงาน");
+  await chrome.storage.local.set({ spStatus: { jobId, state: "running", msg: "เริ่มงาน…", at: Date.now(), title: c.title } });
+  watchShopeeJob(jobId, c.title);        // not awaited: takes 1–3 minutes
+  return { ok: true, started: true };
+}
+async function watchShopeeJob(jobId, title) {
+  const end = Date.now() + 12 * 60e3;
+  let last = "";
+  while (Date.now() < end) {
+    await new Promise(r => setTimeout(r, 4000));
+    const st = await chrome.runtime.sendNativeMessage(HOST, { cmd: "shopeeStatus" }).catch(() => null);
+    if (!st || st.jobId !== jobId) continue;
+    if (st.msg !== last) { last = st.msg; await chrome.storage.local.set({ spStatus: { ...st, title } }); }
+    if (st.state === "running") continue;
+    if (st.state === "posted" || st.state === "ready") {
+      const { spLog = [] } = await chrome.storage.local.get("spLog");
+      spLog.push(Date.now());
+      await chrome.storage.local.set({ spLog: spLog.slice(-200) });
+    }
+    chrome.notifications.create("sp:" + jobId, { type: "basic", iconUrl: "icon128.png", priority: 2, requireInteraction: st.state !== "posted",
+      title: st.state === "posted" ? "✅ โพสต์ Shopee Video แล้ว" : st.state === "ready" ? "📱 Shopee Video พร้อมโพสต์บน iPhone" : "⚠️ Shopee Video (iPhone) ไม่สำเร็จ",
+      message: ((title || "").slice(0, 60) + "\n" + st.msg + (st.product ? "\n🛒 " + st.product.slice(0, 50) : "")).trim() });
+    return st;
+  }
+  await chrome.storage.local.set({ spStatus: { jobId, state: "error", msg: "ไม่มีคำตอบจาก iPhone เกิน 12 นาที", at: Date.now(), title } });
+}
+// "8-22" → is now inside the posting hours? / next allowed time
+function spHoursRange(s) { const m = String(s || "8-22").match(/(\d{1,2})\D+(\d{1,2})/); return m ? [+m[1], +m[2]] : [8, 22]; }
+function spNextSlot(settings, spLog) {
+  const [from, to] = spHoursRange(settings.spHours);
+  const d = new Date(), h = d.getHours();
+  const full = spToday(spLog) >= (+settings.spMaxDay || 5);
+  if (!full && h >= from && h < to) return 0;
+  const next = new Date(d);
+  if (full || h >= to) next.setDate(next.getDate() + 1);
+  next.setHours(from, 5 + Math.floor(Math.random() * 40), 0, 0);   // a random minute after opening time
+  return next.getTime();
 }
 async function postFacebook(c) {
   const tab = await chrome.tabs.create({ url: "https://www.facebook.com/reels/create", active: true });
