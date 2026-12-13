@@ -77,13 +77,13 @@ function startWDA(udid) {
   return new Promise((resolve, reject) => {
     const t = setInterval(() => {
       const txt = fs.readFileSync(logFile, "utf8");
-      if (/ServerURLHere/.test(txt)) { clearInterval(t); resolve(proc); }
+      if (/ServerURLHere/.test(txt)) { clearInterval(t); clearTimeout(giveUp); resolve(proc); }
       else if (/Testing failed|\*\* TEST EXECUTE FAILED|BUILD FAILED/.test(txt) || proc.exitCode !== null) {
-        clearInterval(t); proc.kill();
+        clearInterval(t); clearTimeout(giveUp); proc.kill();
         reject(new Error((txt.match(/(not trusted|expired|Timed out while enabling automation mode|Unable to launch[^\n]*|error:[^\n]*|Locked[^\n]*)/i) || [, "WDA failed"])[1]));
       }
     }, 1000);
-    setTimeout(() => { clearInterval(t); proc.kill(); reject(new Error("WDA start timeout")); }, 150000);
+    const giveUp = setTimeout(() => { clearInterval(t); proc.kill(); reject(new Error("WDA start timeout")); }, 150000);
   });
 }
 async function wda(udid) {
