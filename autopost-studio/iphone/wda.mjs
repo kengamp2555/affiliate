@@ -24,14 +24,20 @@ export class WDA {
     const r = await fetch(this.base + path, {
       method, headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(180000),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || (j.value && j.value.error)) throw new Error(`${method} ${path}: ${j.value?.message || j.value?.error || r.status}`);
     return j.value;
   }
   s(path) { return `/session/${this.sid}${path}`; }
-  async open() { const v = await this.call("POST", "/session", { capabilities: { alwaysMatch: {} } }); this.sid = v.sessionId || (await this.call("GET", "/status")).sessionId; return this; }
+  async open() {
+    const v = await this.call("POST", "/session", { capabilities: { alwaysMatch: { shouldWaitForQuiescence: false } } });
+    this.sid = v.sessionId || (await this.call("GET", "/status")).sessionId;
+    // Shopee pages keep animating (video previews) → never wait for "idle" before an action
+    await this.call("POST", this.s("/appium/settings"), { settings: { waitForIdleTimeout: 0, animationCoolOffTimeout: 0 } }).catch(() => {});
+    return this;
+  }
   async close() { try { await this.call("DELETE", this.s("")); } catch {} }
   activate(bundleId) { return this.call("POST", this.s("/wda/apps/activate"), { bundleId }); }
   terminate(bundleId) { return this.call("POST", this.s("/wda/apps/terminate"), { bundleId }).catch(() => null); }
