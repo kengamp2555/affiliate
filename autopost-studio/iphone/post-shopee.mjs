@@ -137,7 +137,8 @@ async function shopee(p) {
   if (vidTab) { await p.tap(vidTab.x + vidTab.width / 2, vidTab.y + vidTab.height / 2); await humanPause(1500); }
   await at(81, 174);                                     // selection circle of the newest item
   await humanPause(1200);
-  await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "ปุ่มถัดไป (คลังภาพ)"));
+  // after a pick the button reads "ถัดไป (1)"
+  await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label BEGINSWITH "ถัดไป (" AND visible == 1', "ปุ่มถัดไป (1) — เลือกคลิปไม่ติด"));
   await must(p, [lbl("ตัด"), lbl("ฟิลเตอร์")], "หน้าตัดต่อ", 30000);
   await humanPause(1500);
   await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "ปุ่มถัดไป (ตัดต่อ)"));
