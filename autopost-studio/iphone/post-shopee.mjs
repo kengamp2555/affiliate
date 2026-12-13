@@ -105,6 +105,16 @@ async function must(p, q, what, ms = 15000) {
   if (!el) { await p.screenshot(path.join(PHONE, "fail.png")).catch(() => {}); throw new Error("ไม่เจอ " + what + " ในแอป Shopee (ดูภาพ ~/AutoPostPhone/fail.png)"); }
   return el;
 }
+// tap something until the expected screen shows up (the app ignores taps while a screen is still loading)
+async function tapUntil(p, tap, expect, what, tries = 4) {
+  for (let i = 0; i < tries; i++) {
+    await tap();
+    const el = await p.waitFor(expect, 4000 + i * 2000);
+    if (el) return el;
+  }
+  await p.screenshot(path.join(PHONE, "fail.png")).catch(() => {});
+  throw new Error("เปิด " + what + " ไม่ได้ (ดูภาพ ~/AutoPostPhone/fail.png)");
+}
 async function shopee(p) {
   const { width: W, height: H } = await p.size();
   const sx = W / 393, sy = H / 852;                       // coordinates measured on a 393×852 screen
@@ -116,10 +126,13 @@ async function shopee(p) {
   await p.tapEl(await must(p, [lbl("Live & Video"), 'type == "XCUIElementTypeStaticText" AND label CONTAINS "Video" AND visible == 1'], "แท็บ Live & Video", 20000));
   await humanPause(2500);
   const create = await must(p, 'name == "click top right create icon"', "ปุ่มสร้างวิดีโอ");
-  await p.tapEl(create); await humanPause(2500);
+  const gal = await tapUntil(p, () => p.tapEl(create), lbl("คลังภาพ"), "หน้ากล้องของ Shopee");
+  await humanPause(2500);
 
   status("running", "เลือกคลิปจากคลังภาพ…");
-  await p.tapEl(await must(p, lbl("คลังภาพ"), "ปุ่มคลังภาพ")); await humanPause(2000);
+  const gr = await p.rect(gal);                          // tap the thumbnail above the "คลังภาพ" label
+  await tapUntil(p, () => p.tap(gr.x + gr.width / 2, gr.y - 20 * sy), 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "คลังภาพ");
+  await humanPause(2000);
   const vidTab = (await p.rects('type == "XCUIElementTypeButton" AND label == "วิดีโอ" AND visible == 1')).find((r) => r.y < 250 * sy);
   if (vidTab) { await p.tap(vidTab.x + vidTab.width / 2, vidTab.y + vidTab.height / 2); await humanPause(1500); }
   await at(81, 174);                                     // selection circle of the newest item
