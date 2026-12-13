@@ -1,5 +1,5 @@
 {
-  "version": "0.8.1",
+  "version": "0.8.2",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "📱 Shopee Video (iPhone): ถ้าส่งคลิปเข้า iPhone ไม่ติด (จอล็อก/กำลังตื่น) จะลองใหม่เองก่อน และแจ้งสาเหตุจริง; แอป AutoPost Drop ไม่ค้างไฟล์ที่เสียไว้ (แก้ข้อความ PHPhotosErrorDomain 3302)"
+  "notes": "📱 Shopee Video (iPhone): แก้คลิปจากส่วนขยายขึ้น 'โหลดข้อมูลไม่สำเร็จ'/ภาพปกว่างในแอป Shopee — Mac แปลงคลิปเป็น MP4 มาตรฐาน (H.264, 30fps คงที่, ไฟล์เล็กลง ~5 เท่า) ก่อนส่งเข้า iPhone ทุกครั้ง"
 }

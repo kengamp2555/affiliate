@@ -38,11 +38,16 @@ function buildDrop(udid) {
   xc(["devicectl", "device", "install", "app", "--device", udid, path.join(PHONE, "drop-build/Build/Products/Debug-iphoneos/AutoPostDrop.app")]);
 }
 async function dropClip(udid, file) {
-  let src = file;
-  if (!/\.(mp4|mov|m4v)$/i.test(file)) {                 // webm → mp4 for Photos
-    src = path.join(PHONE, `clip-${job.id}.mp4`);
-    execFileSync(cfg.ffmpeg || "ffmpeg", ["-y", "-loglevel", "error", "-i", file, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", src], { timeout: 300000 });
-  }
+  // Always re-encode: Chrome's MediaRecorder mp4 (fragmented, variable frame rate,
+  // full-range yuvj420p) shows a blank thumbnail in Shopee ("โหลดข้อมูลไม่สำเร็จ").
+  const src = path.join(PHONE, `clip-${job.id}.mp4`);
+  execFileSync(cfg.ffmpeg || "ffmpeg", ["-y", "-loglevel", "error", "-i", file,
+    "-map", "0:v:0", "-map", "0:a:0?",
+    "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-level", "4.0",
+    "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+    "-r", "30", "-fps_mode", "cfr", "-crf", "21", "-maxrate", "6M", "-bufsize", "12M",
+    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+    "-movflags", "+faststart", src], { timeout: 300000 });
   const dest = `Documents/inbox/ap-${job.id}.mp4`;
   const cont = ["--domain-type", "appDataContainer", "--domain-identifier", cfg.dropBundle];
   const run = () => {
