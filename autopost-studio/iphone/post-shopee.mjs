@@ -163,7 +163,9 @@ async function shopee(p) {
     product = String(await p.attr(row, "label") || "").replace(/^.*รายการสินค้า\s*/, "").split("฿")[0].trim();
     await humanPause(1000);
     await p.tapEl(await must(p, lbl("เลือกทั้งหมด"), "ปุ่มเลือกทั้งหมด")); await humanPause(900);
-    const add = (await p.rects('label == "เพิ่ม" AND visible == 1')).sort((a, b) => b.y - a.y)[0];
+    // bottom button: "เพิ่ม" (may read "เพิ่ม (1)" once something is ticked)
+    const add = (await p.rects('label BEGINSWITH "เพิ่ม" AND NOT (label CONTAINS "สินค้า") AND visible == 1'))
+      .filter((r) => r.y > 650 * sy && r.height < 80).sort((a, b) => a.width - b.width)[0];
     if (!add) throw new Error("ไม่เจอปุ่ม เพิ่ม สินค้า");
     await p.tap(add.x + add.width / 2, add.y + add.height / 2);
     await must(p, lbl("เพิ่มแคปชั่น"), "หน้าเพิ่มแคปชั่น (หลังเพิ่มสินค้า)", 20000);
