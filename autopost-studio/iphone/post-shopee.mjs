@@ -178,10 +178,14 @@ async function shopee(p) {
     status("running", "ใส่แคปชัน…");
     const tv = await must(p, 'type == "XCUIElementTypeTextView" AND visible == 1', "ช่องแคปชัน");
     await p.click(tv); await humanPause(800);
-    await p.type(tv, job.caption); await humanPause(1200);
-    const done = await p.waitFor([lbl("เสร็จสิ้น"), lbl("Done"), 'type == "XCUIElementTypeButton" AND label == "เสร็จ"'], 1500);
-    if (done) await p.click(done); else await at(196, 60); // tap the title bar to close the keyboard
-    await humanPause(1000);
+    // a trailing space ends the last #hashtag, otherwise Shopee keeps its hashtag suggestion list open over the page
+    await p.type(tv, job.caption.trimEnd() + " "); await humanPause(1200);
+    const postBtn = 'type == "XCUIElementTypeButton" AND label == "โพสต์" AND visible == 1';
+    for (let i = 0; i < 3 && !(await p.find("predicate string", postBtn)); i++) {
+      const done = await p.find("predicate string", `(label == "เสร็จสิ้น" OR label == "Done" OR label == "เสร็จ") AND visible == 1`);
+      if (done) await p.click(done); else await at(196, 72);   // tap the title bar to close the keyboard / list
+      await humanPause(1000);
+    }
   }
 
   if (job.aiLabel !== false) {                           // "ระบุว่าเป็นเนื้อหาที่สร้างโดย AI" (AI voice / script)
@@ -193,6 +197,7 @@ async function shopee(p) {
     }
   }
 
+  await must(p, 'type == "XCUIElementTypeButton" AND label == "โพสต์" AND visible == 1', "ปุ่มโพสต์ (มีอะไรบังหน้าจออยู่)", 5000);
   if (!job.auto) return { state: "ready", msg: "พร้อมโพสต์แล้ว — ตรวจบน iPhone แล้วกด โพสต์ เอง", product };
   status("running", "กดโพสต์…");
   await humanPause(2000);
