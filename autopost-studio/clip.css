@@ -21,3 +21,8 @@ body { font-size: 14px; }
 /* post buttons under the finished clip: wrap instead of running out of the card */
 #out .row { flex-wrap: wrap; align-items: stretch; }
 #out .row > button, #out .row > .btn { white-space: normal; min-width: 0; }
+/* music list */
+.songs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.song { display: inline-flex; align-items: center; gap: 4px; background: #f4f3fb; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; max-width: 100%; }
+.song .x { border: 0; background: transparent; padding: 0 6px; cursor: pointer; color: #999; }
+.song .x:hover { color: #d33; }

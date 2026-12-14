@@ -70,9 +70,15 @@
             <option value="พูดด้วยน้ำเสียงสดใส ตื่นเต้น เร็วนิดๆ แบบรีวิวขายของใน TikTok">สดใส ตื่นเต้น</option>
             <option value="พูดเป็นกันเอง สบายๆ เหมือนเล่าให้เพื่อนฟัง">เป็นกันเอง</option>
             <option value="พูดชัดเจน น่าเชื่อถือ แบบพิธีกรโฆษณา">พิธีกรโฆษณา</option>
+            <option value="random">🎲 สุ่มสไตล์ทุกคลิป</option>
           </select></div>
       </div>
-      <label class="sm btnlike">🎵 เพลงประกอบ (mp3 จากเครื่อง)<input type="file" id="music" accept="audio/*" hidden></label>
+      <div class="row">
+        <div class="grow"><label>เพลงประกอบ</label>
+          <select id="musicSel"><option value="">ไม่ใส่เพลง</option><option value="random">🎲 สุ่มจากรายการเพลง</option></select></div>
+        <label class="sm btnlike">➕ เพิ่มเพลงเข้ารายการ (mp3)<input type="file" id="music" accept="audio/*" multiple hidden></label>
+      </div>
+      <div id="musicList" class="songs"></div>
       <div id="musicName" class="muted small"></div>
     </div>
 

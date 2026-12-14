@@ -18,7 +18,9 @@ let P = null;              // current product
 let media = [];            // [{src, kind:"img"|"video", bmp|el, bg, on}]
 let S = { hook: "", scenes: [], cta: "กดตะกร้าเลย 🛒", caption: "" };
 let voiceCache = { key: "", buf: null };
-let musicBuf = null;
+let pick = {}, lastPick = {};   // 🎲 random voice / style / song chosen for the current clip (kept for preview + record)
+let songs = [];                  // music list: [{id, name}] (files in IndexedDB "autopost-music")
+const musicDecoded = new Map();
 let ac = null;
 let running = null;        // {stop()}
 let stopAll = false;
@@ -278,21 +280,106 @@ $("aiScript").addEventListener("click", async () => {
 $("tplScript").addEventListener("click", () => { if (P) { S = templateClipScript(P); renderScript(); } });
 
 // ---------- voice + music ----------
-$("voice").innerHTML = Object.entries(TTS_VOICES).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join("");
+$("voice").innerHTML = `<option value="random">🎲 สุ่มเสียงทุกคลิป</option>` +
+  Object.entries(TTS_VOICES).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join("");
+// pick at random, avoiding the one used for the previous clip when there is a choice
+const randOf = (arr, not) => { const c = arr.length > 1 ? arr.filter(x => x !== not) : arr; return c[Math.floor(Math.random() * c.length)]; };
+function voiceChoice() {
+  let voice = $("voice").value, style = $("vstyle").value;
+  if (voice === "random") voice = pick.voice ||= randOf(Object.keys(TTS_VOICES), lastPick.voice);
+  if (style === "random") style = pick.style ||= randOf([...$("vstyle").options].map(o => o.value).filter(x => x !== "random"), lastPick.style);
+  return { voice, style };
+}
+function newPicks() { lastPick = { ...lastPick, ...pick }; pick = {}; }
+
+// music list (kept in this browser, so songs are added once)
+function musicDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("autopost-music", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("songs", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function musicTx(mode, fn) {
+  const db = await musicDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("songs", mode);
+    const out = fn(tx.objectStore("songs"));
+    tx.oncomplete = () => { db.close(); resolve(out?.result); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function renderMusic() {
+  const all = (await musicTx("readonly", s => s.getAll())) || [];
+  songs = all.sort((a, b) => a.at - b.at).map(s => ({ id: s.id, name: s.name }));
+  const sel = $("musicSel"), cur = sel.value;
+  sel.innerHTML = `<option value="">ไม่ใส่เพลง</option><option value="random">🎲 สุ่มจากรายการเพลง (${songs.length})</option>` +
+    songs.map(s => `<option value="${esc(s.id)}">🎵 ${esc(s.name)}</option>`).join("");
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "";
+  $("musicList").innerHTML = songs.length
+    ? songs.map(s => `<span class="song">🎵 ${esc(s.name)} <button class="x" data-del="${esc(s.id)}" title="ลบเพลงนี้ออกจากรายการ">✕</button></span>`).join("")
+    : `<span class="muted small">ยังไม่มีเพลงในรายการ — กด ➕ เพิ่มเพลง (เลือกหลายไฟล์พร้อมกันได้)</span>`;
+}
 $("music").addEventListener("change", async (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  try { musicBuf = await getAC().decodeAudioData(await f.arrayBuffer()); $("musicName").textContent = "🎵 " + f.name; }
-  catch (err) { musicBuf = null; $("musicName").textContent = "เปิดไฟล์เพลงนี้ไม่ได้"; }
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (!files.length) return;
+  let ok = 0, bad = [], lastId = "";
+  for (const f of files) {
+    try {
+      await getAC().decodeAudioData(await f.arrayBuffer());          // make sure the browser can play it
+      lastId = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      await musicTx("readwrite", s => s.put({ id: lastId, name: f.name.replace(/\.[^.]+$/, ""), blob: f, at: Date.now() + ok }));
+      ok++;
+    } catch (err) { bad.push(f.name); }
+  }
+  await renderMusic();
+  if (ok) {
+    $("musicSel").value = ok > 1 || songs.length > 1 && $("musicSel").value === "random" ? "random" : lastId;
+    $("musicSel").dispatchEvent(new Event("change"));
+  }
+  $("musicName").textContent = (ok ? `เพิ่ม ${ok} เพลงแล้ว` : "") + (bad.length ? ` • เปิดไฟล์นี้ไม่ได้: ${bad.join(", ")}` : "");
 });
+$("musicList").addEventListener("click", async (e) => {
+  const id = e.target.dataset?.del;
+  if (!id) return;
+  const s = songs.find(x => x.id === id);
+  if (!confirm(`ลบเพลง "${s?.name || ""}" ออกจากรายการ?`)) return;
+  await musicTx("readwrite", st => st.delete(id));
+  musicDecoded.delete(id);
+  if (pick.music === id) delete pick.music;
+  await renderMusic();
+  $("musicSel").dispatchEvent(new Event("change"));
+});
+$("musicSel").addEventListener("change", () => { delete pick.music; });
+// → {buf, name} of the song for this clip, or null
+async function getMusic() {
+  const sel = $("musicSel").value;
+  if (!sel) return null;
+  let id = sel;
+  if (sel === "random") {
+    if (!songs.length) return null;
+    const ids = songs.map(s => s.id);
+    id = pick.music && ids.includes(pick.music) ? pick.music : (pick.music = randOf(ids, lastPick.music));
+  }
+  const name = songs.find(s => s.id === id)?.name || "";
+  if (!musicDecoded.has(id)) {
+    const rec = await musicTx("readonly", s => s.get(id));
+    if (!rec) return null;
+    musicDecoded.set(id, await getAC().decodeAudioData(await rec.blob.arrayBuffer()));
+  }
+  return { buf: musicDecoded.get(id), name };
+}
 const sayText = () => S.scenes.map(s => s.say.trim()).filter(Boolean).join(" … ");
 async function getVoice() {
   if (!$("voiceOn").checked) return { buf: null };
   const text = sayText();
   if (!text) return { buf: null };
-  const key = [text, $("voice").value, $("vstyle").value].join("|");
+  const { voice, style } = voiceChoice();
+  const key = [text, voice, style].join("|");
   if (voiceCache.key === key) return { buf: voiceCache.buf };
-  const r = await geminiTTS(text, $("voice").value, $("vstyle").value);
+  const r = await geminiTTS(text, voice, style);
   if (r.error) return r;
   const a = getAC();
   const buf = a.createBuffer(1, r.pcm.length, r.rate);
@@ -508,6 +595,12 @@ async function play(record) {
   msg($("voiceOn").checked ? "กำลังสร้างเสียงพากย์…" : "");
   const v = await getVoice();
   if (v.error) { msg(v.error + " — ทำคลิปแบบไม่มีเสียงพากย์แทน", "err"); }
+  const m = await getMusic().catch(() => null);
+  // say what the 🎲 picked
+  const vc = voiceChoice();
+  $("musicName").textContent = [
+    $("voiceOn").checked && v.buf ? `🎤 ${TTS_VOICES[vc.voice] || vc.voice} • ${[...$("vstyle").options].find(o => o.value === vc.style)?.textContent || ""}` : "",
+    m ? `🎵 ${m.name}` : ""].filter(Boolean).join("   ");
   const a = getAC();
   await a.resume();
   TL = timeline(v.buf ? v.buf.duration : 0);
@@ -522,8 +615,8 @@ async function play(record) {
     s.connect(out); if (record) s.connect(a.destination);
     s.start(t0 + 0.2); srcs.push(s);
   }
-  if (musicBuf) {
-    const s = a.createBufferSource(); s.buffer = musicBuf; s.loop = true;
+  if (m) {
+    const s = a.createBufferSource(); s.buffer = m.buf; s.loop = true;
     const gn = a.createGain(); const vol = v.buf ? 0.13 : 0.4;
     gn.gain.setValueAtTime(vol, t0); gn.gain.setValueAtTime(vol, t0 + TL.total - 1.2); gn.gain.linearRampToValueAtTime(0, t0 + TL.total);
     s.connect(gn); gn.connect(out); if (record) gn.connect(a.destination);
@@ -794,6 +887,7 @@ async function selectProduct(id) {
   P = products.find(p => p.id === id) || null;
   $("prod").value = id;
   voiceCache = { key: "", buf: null };
+  newPicks();                                   // 🎲 a new random voice / style / song for each product
   $("out").hidden = true;
   S = P?.clipScript ? structuredClone(P.clipScript) : P ? templateClipScript(P) : { hook: "", scenes: [], cta: "", caption: "" };
   renderScript();
@@ -804,7 +898,8 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold"]);
+  await renderMusic().catch(() => {});
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");
