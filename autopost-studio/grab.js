@@ -38,6 +38,30 @@ function grabProductInPage() {
     if (m) price = m[1].replace(/,/g, "");
   }
 
+  // Price range + variations + promo tags (the shown price is usually the CHEAPEST option, e.g. "tool only")
+  let priceMax = "";
+  if (offers?.highPrice && +offers.highPrice > +(offers.lowPrice || price)) { price = String(offers.lowPrice || price); priceMax = String(offers.highPrice); }
+  const infoBox = (() => {           // the box that holds the title, price and option buttons
+    let b = document.querySelector("h1");
+    const h = b;
+    while (b && b.parentElement && b !== document.body && !(/จำนวน|Quantity/i.test(text(b)) && /[฿]/.test(text(b)))) b = b.parentElement;
+    return !b || b === document.body ? (h?.parentElement?.parentElement || document.body) : b;
+  })();
+  const infoText = text(infoBox);
+  const range = infoText.match(/[฿]\s?([\d,]+(?:\.\d+)?)\s*[-–~]\s*[฿]?\s?([\d,]+(?:\.\d+)?)/);
+  if (range) {
+    const lo = range[1].replace(/,/g, ""), hi = range[2].replace(/,/g, "");
+    if (+hi > +lo) { price = lo; priceMax = hi; }
+  }
+  const NOT_OPTION = /^(เพิ่มไปยังรถเข็น|ซื้อสินค้า|ซื้อเลย|add to cart|buy now|chat|แชท|ติดตาม|follow|ดูร้านค้า|[-+−]|\d+|ดูแผน.*|.*รีวิว.*|favorite.*)$/i;
+  const variants = [...new Set([...infoBox.querySelectorAll("button[aria-label], button.product-variation, [role=radio]")]
+    .map(el => (el.getAttribute("aria-label") || text(el)).replace(/\s+/g, " ").trim())
+    .filter(t => t && t.length <= 60 && !NOT_OPTION.test(t) && !/[฿]/.test(t)))].slice(0, 20);
+  const promo = {
+    freeShip: /ส่งฟรี|free shipping/i.test(infoText),
+    codes: [...new Set((infoText.split("\n").filter(l => !/ซื้อ\s*\d/.test(l)).join("\n").match(/(?:โค้ด|ส่วนลด|ลด)\s*(?:[฿]\s?[\d,]+|\d+\s?%)/g) || []).map(s => s.replace(/\s+/g, " ")))].slice(0, 6)
+  };
+
   // Description: JSON-LD → description heading on page → meta
   let desc = (ld?.description || "").trim();
   if (desc.length < 20) {
@@ -80,7 +104,7 @@ function grabProductInPage() {
   const shop = (ld?.brand && (ld.brand.name || ld.brand)) || meta("og:site_name") || "";
 
   return {
-    site, title, price, desc, shop: typeof shop === "string" ? shop : "",
+    site, title, price, priceMax, variants, promo, desc, shop: typeof shop === "string" ? shop : "",
     url: location.href.split("#")[0], images: imgs.slice(0, 9), allImages: imgs.slice(0, 24),
     ok: !!title && !/^(shopee|lazada|tiktok)/i.test(title)
   };

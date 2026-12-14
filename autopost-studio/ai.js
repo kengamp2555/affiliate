@@ -76,14 +76,47 @@ const geminiJSONText = (j) => {
 
 // ---------- 🎬 Sales clip: script ----------
 // Returns {hook, scenes:[{text, say}], cta, caption}
+// What can honestly be said about the price. The grabbed price is the CHEAPEST option (often "tool only"),
+// so with several options (or when the options are unknown) it is a "from" price.
+const BARE_RE = /เครื่องเปล่า|เฉพาะเครื่อง|เฉพาะตัวเครื่อง|ตัวเปล่า|ไม่รวมแบต|ไม่รวมแท่น|ไม่รวมที่ชาร์จ|body only|bare tool|tool only/i;
+const fmtBaht = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+function priceFacts(p) {
+  const lo = +String(p.price || "").replace(/,/g, "") || 0, hi = +String(p.priceMax || "").replace(/,/g, "") || 0;
+  const variants = Array.isArray(p.variants) ? p.variants : null;        // null = page not read yet
+  const from = !variants || variants.length > 1 || hi > lo;
+  const bareOpt = (variants || []).find(v => BARE_RE.test(v)) || (BARE_RE.test(p.title || "") ? "เครื่องเปล่า" : "");
+  return { lo, hi: hi > lo ? hi : 0, variants, from, bareOpt,
+    label: lo ? (from ? "เริ่มต้น ฿" : "฿") + fmtBaht(lo) : "",
+    short: lo ? "฿" + fmtBaht(lo) : "" };
+}
+// promo the clip should push (opts.promo = {on, text}); product.promo comes from the page (free shipping, shop codes)
+function promoFacts(p, promo = {}) {
+  if (!promo || !promo.on) return null;
+  const pg = p.promo || {};
+  const userText = (promo.text || "").trim();
+  return { freeShip: !!pg.freeShip || /ส่งฟรี/.test(userText), codes: pg.codes || [], text: userText };
+}
+
 async function writeClipScript(product, opts = {}) {
   const secs = opts.seconds || 25;
+  const pf = priceFacts(product);
+  const pr = promoFacts(product, opts.promo);
+  const priceLine = !pf.lo ? "ไม่ระบุ"
+    : pf.from ? `เริ่มต้น ${fmtBaht(pf.lo)} บาท${pf.hi ? ` (แพงสุด ${fmtBaht(pf.hi)} บาท)` : ""} — เป็นราคาของตัวเลือกที่ถูกที่สุด ไม่ใช่ราคาครบชุด`
+    : `${fmtBaht(pf.lo)} บาท`;
+  const promoBlock = !pr ? "" : `
+โปรโมชันที่ต้องเน้น: ${[pr.freeShip ? "ส่งฟรี" : "", pr.codes.length ? "โค้ด/ส่วนลดของร้าน: " + pr.codes.join(", ") : "", pr.text].filter(Boolean).join(" • ") || "มีโค้ดส่วนลดให้เก็บก่อนสั่ง"}
+- ให้มี 1 ฉากก่อนฉากสุดท้าย บอกว่า "กดเก็บโค้ดส่วนลดก่อนสั่ง ยิ่งใช้โค้ดยิ่งถูกลงไปอีก"${pr.freeShip ? " แถมส่งฟรี" : ""}
+- ตัวเลขส่วนลดให้ใช้เฉพาะที่อยู่ในบรรทัดโปรโมชันนี้เท่านั้น ถ้าไม่มีตัวเลขให้พูดกว้างๆ ว่า "ถูกลงไปอีก" ห้ามแต่งตัวเลขเอง
+- แคปชันใส่ประโยคชวนเก็บโค้ดด้วย`;
   const prompt = `คุณคือครีเอเตอร์ทำคลิปสั้นขายของ (TikTok / Reels / Shopee Video) มือโปรในไทย
 เขียนสคริปต์คลิปแนวตั้งยาวประมาณ ${secs} วินาที สำหรับสินค้านี้ เป็นภาษาไทย
 
 ข้อมูลสินค้า:
 ชื่อ: ${product.title}
-ราคา: ${product.price ? product.price + " บาท" : "ไม่ระบุ"}
+ราคา: ${priceLine}
+${pf.variants?.length ? "ตัวเลือกสินค้า (ราคาไม่เท่ากัน): " + pf.variants.join(" | ") : pf.variants ? "" : "ตัวเลือกสินค้า: ไม่ทราบ (อาจมีหลายแบบ ราคาต่างกัน)"}
+${pf.bareOpt ? `ราคาเริ่มต้นคือแบบ "${pf.bareOpt}" = ตัวเครื่องอย่างเดียว ไม่รวมแบตเตอรี่และแท่นชาร์จ` : ""}
 รายละเอียด: ${(product.desc || "").slice(0, 1200)}
 ${opts.extra ? "หมายเหตุจากผู้ใช้: " + opts.extra : ""}
 โทน: ${TONES[opts.tone] || TONES.fun}
@@ -96,6 +129,11 @@ ${opts.extra ? "หมายเหตุจากผู้ใช้: " + opts.ex
 - caption: แคปชันสั้นสำหรับโพสต์คลิป 1-2 บรรทัด + แฮชแท็ก 3-5 อัน
 บทพากย์รวมทุกฉากอ่านจบใน ${secs} วินาที (ประมาณ ${Math.round(secs * 7)} ตัวอักษร)
 ห้ามแต่งสรรพคุณที่ไม่มีในข้อมูล ห้ามอ้างทางการแพทย์ ห้ามพูดลิงก์
+กฎเรื่องราคาและของที่ได้ (สำคัญมาก ลูกค้าจะเข้าใจผิดถ้าพูดผิด):
+- ${pf.from ? `พูดราคาว่า "เริ่มต้น ${fmtBaht(pf.lo)} บาท" เสมอ ห้ามพูดราคาเดียวลอยๆ` : "พูดราคาตามข้อมูลเท่านั้น"} ห้ามแต่งราคาอื่น
+- ห้ามบอกว่าในราคานี้ได้/แถม/รวม แบตเตอรี่ ที่ชาร์จ หรืออุปกรณ์เสริม เว้นแต่ชื่อสินค้าหรือชื่อตัวเลือกบอกชัดว่าราคานั้นรวมอยู่ — รูปสินค้ามักโชว์ของในชุดที่แพงกว่า อย่าเชื่อรูป
+- ${pf.bareOpt ? 'ถ้าพูดราคาเริ่มต้น ให้บอกว่า "เฉพาะตัวเครื่อง" และบอกว่ามีแบบครบชุดให้เลือก' : "ถ้ามีหลายตัวเลือก บอกได้ว่ามีหลายแบบให้เลือก"}
+${promoBlock}
 ตอบเป็น JSON เท่านั้น: {"hook":"...","scenes":[{"text":"...","say":"..."}],"cta":"...","caption":"..."}`;
   const parts = [{ text: prompt }];
   if (opts.useImage !== false && product.images?.[0]) {
@@ -117,7 +155,9 @@ ${opts.extra ? "หมายเหตุจากผู้ใช้: " + opts.ex
 }
 
 // No-AI script from the product data
-function templateClipScript(product) {
+function templateClipScript(product, opts = {}) {
+  const pf = priceFacts(product);
+  const pr = promoFacts(product, opts.promo);
   const name = (product.title || "").replace(/[\[【(（][^\]】)）]*[\]】)）]/g, " ").replace(/\s+/g, " ").trim();
   const short = [...name].slice(0, 26).join("");
   const scenes = [
@@ -125,9 +165,16 @@ function templateClipScript(product) {
     { text: short, say: name.slice(0, 80) }
   ];
   if (product.sold) scenes.push({ text: "ขายไปแล้ว " + product.sold.toLocaleString() + " ชิ้น 🔥", say: "ขายไปแล้วกว่า " + product.sold.toLocaleString() + " ชิ้น" });
-  if (product.price) scenes.push({ text: "ราคาเพียง ฿" + product.price, say: "ราคาเพียง " + product.price + " บาทเท่านั้น" });
+  if (pf.lo) scenes.push(pf.from
+    ? { text: pf.label + (pf.bareOpt ? " (ตัวเครื่อง)" : ""),
+        say: "ราคาเริ่มต้นเพียง " + fmtBaht(pf.lo) + " บาท" + (pf.bareOpt ? " สำหรับตัวเครื่อง มีแบบครบชุดให้เลือกด้วย" : " มีหลายแบบให้เลือก") }
+    : { text: "ราคาเพียง " + pf.label, say: "ราคาเพียง " + fmtBaht(pf.lo) + " บาทเท่านั้น" });
+  if (pr) scenes.push({ text: "ใช้โค้ด ยิ่งถูก! 🎟️" + (pr.freeShip ? " ส่งฟรี" : ""),
+    say: "กดเก็บโค้ดส่วนลดก่อนสั่ง ยิ่งใช้โค้ดยิ่งถูกลงไปอีก" + (pr.freeShip ? " แถมส่งฟรีด้วย" : "") });
   scenes.push({ text: "กดตะกร้าเลย 🛒", say: "สนใจกดตะกร้าได้เลย ของมีจำนวนจำกัดนะ" });
-  return { hook: "ของมันต้องมี!", scenes, cta: "กดตะกร้าเลย 🛒", caption: "✨ " + short + "\n🛒 กดตะกร้าได้เลย #ของดีบอกต่อ #รีวิวสินค้า #Shopee" };
+  const capPrice = pf.lo ? (pf.from ? "💰 เริ่มต้น " : "💰 ") + pf.short + (pf.bareOpt ? " (ตัวเครื่อง)" : "") + "\n" : "";
+  const capPromo = pr ? "🎟️ เก็บโค้ดก่อนสั่ง ยิ่งใช้ยิ่งถูก" + (pr.freeShip ? " + ส่งฟรี" : "") + "\n" : "";
+  return { hook: "ของมันต้องมี!", scenes, cta: "กดตะกร้าเลย 🛒", caption: "✨ " + short + "\n" + capPrice + capPromo + "🛒 กดตะกร้าได้เลย #ของดีบอกต่อ #รีวิวสินค้า #Shopee" };
 }
 
 // ---------- 🎬 Sales clip: voice-over (Gemini TTS) ----------
@@ -192,7 +239,8 @@ async function writeCaptions(product, opts) {
 
 ข้อมูลสินค้า (จาก ${product.site || "ร้านค้า"}):
 ชื่อ: ${product.title}
-ราคา: ${product.price ? product.price + " บาท" : "ไม่ระบุ"}
+ราคา: ${(() => { const f = priceFacts(product); return !f.lo ? "ไม่ระบุ" : f.from ? `เริ่มต้น ${fmtBaht(f.lo)} บาท (ราคาตัวเลือกที่ถูกที่สุด ไม่ใช่ราคาครบชุด)${f.bareOpt ? ` แบบ "${f.bareOpt}" ไม่รวมแบต/ที่ชาร์จ` : ""}` : fmtBaht(f.lo) + " บาท"; })()}
+${Array.isArray(product.variants) && product.variants.length ? "ตัวเลือกสินค้า: " + product.variants.join(" | ") : ""}
 รายละเอียด: ${(product.desc || "").slice(0, 1200)}
 ${opts.extra ? "หมายเหตุจากผู้ใช้: " + opts.extra : ""}
 
@@ -202,6 +250,7 @@ ${spec}
 
 กติกา:
 - ห้ามแต่งสรรพคุณ ส่วนผสม หรือรางวัลที่ไม่มีในข้อมูล ห้ามอ้างทางการแพทย์
+- ถ้าราคาเป็น "เริ่มต้น" ให้เขียนว่าเริ่มต้นเสมอ ห้ามบอกว่าราคานั้นได้/แถมแบต ที่ชาร์จ หรืออุปกรณ์ในรูป ถ้าข้อมูลไม่ได้บอกชัด
 - ไม่ต้องใส่ลิงก์ในแคปชัน (ระบบจะต่อท้ายให้เอง) ใช้คำว่า "กดตะกร้า" หรือ "กดลิงก์" แทน
 - แฮชแท็กให้แยกไว้ในช่อง hashtags ไม่ต้องใส่ใน caption และขึ้นต้นด้วย #
 ตอบเป็น JSON เท่านั้น รูปแบบ: {"<platform>": {"caption": "...", "hashtags": ["#..."]}, ...}`;

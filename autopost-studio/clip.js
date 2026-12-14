@@ -199,7 +199,9 @@ async function grabMore() {
   const r = await send({ cmd: "grabUrl", url: P.url });
   const got = r?.product?.allImages || r?.product?.images || [];
   if (r?.error || !got.length) return { error: r?.error || "ไม่เจอรูปในหน้าสินค้า" };
-  await patchProduct(P.id, { imagePool: [...new Set([...(P.imagePool || []), ...got])].slice(0, 30), desc: P.desc || r.product.desc || "" });
+  await patchProduct(P.id, { imagePool: [...new Set([...(P.imagePool || []), ...got])].slice(0, 30), desc: P.desc || r.product.desc || "",
+    price: r.product.price || P.price, priceMax: r.product.priceMax || "", variants: r.product.variants || [], promo: r.product.promo || {} });
+  renderPriceInfo();
   const have = new Set(media.map(m => m.src));
   const add = got.filter(u => !have.has(u) && !have.has(hiRes(u)));
   const bmps = await Promise.all(add.map(fetchBitmap));
@@ -262,8 +264,48 @@ $("scenes").addEventListener("click", (e) => {
 $("addScene").addEventListener("click", () => { S.scenes.push({ text: "", say: "" }); renderScript(); });
 for (const k of ["hook", "cta", "caption"]) $(k).addEventListener("input", () => { S[k] = $(k).value; drawFrame(0.6); });
 
+// ---------- 💰 price / options / promo ----------
+const promoOpts = () => ({ on: $("promoOn").checked, text: $("promoText").value.trim() });
+function renderPriceInfo() {
+  if (!P) { $("priceInfo").textContent = ""; return; }
+  const f = priceFacts(P);
+  const parts = [];
+  if (f.lo) parts.push("💰 " + (f.from ? "เริ่มต้น " : "") + f.short + (f.hi ? " – ฿" + fmtBaht(f.hi) : ""));
+  if (f.variants?.length) parts.push(f.variants.length + " ตัวเลือก");
+  if (f.bareOpt) parts.push(`ราคาเริ่มต้น = "${f.bareOpt}" (ไม่รวมแบต/ที่ชาร์จ)`);
+  if (!f.variants) parts.push(/^https?:/.test(P.url || "") ? "ยังไม่ได้เช็กตัวเลือก — คลิปจะพูดว่า \"เริ่มต้น\"" : "ไม่รู้ตัวเลือก — คลิปจะพูดว่า \"เริ่มต้น\"");
+  if (P.promo?.freeShip) parts.push("🚚 ส่งฟรี");
+  if (P.promo?.codes?.length) parts.push("🎟️ " + P.promo.codes.join(", "));
+  $("priceInfo").textContent = parts.join(" • ");
+}
+// read price range / options / promo from the product page (background tab), once per product
+async function checkPrice(force) {
+  if (!P || !/^https?:/.test(P.url || "") || (!force && Array.isArray(P.variants))) return {};
+  const r = await send({ cmd: "grabUrl", url: P.url });
+  if (r?.error || !r?.product) return { error: r?.error || "อ่านหน้าสินค้าไม่ได้" };
+  const g = r.product;
+  await patchProduct(P.id, { price: g.price || P.price, priceMax: g.priceMax || "", variants: g.variants || [], promo: g.promo || {},
+    imagePool: [...new Set([...(P.imagePool || []), ...(g.allImages || g.images || [])])].slice(0, 30), desc: P.desc || g.desc || "" });
+  renderPriceInfo();
+  fillSelect(); $("prod").value = P.id;
+  drawFrame(0.6);
+  return { ok: true };
+}
+$("chkPrice").addEventListener("click", async () => {
+  if (!P) return;
+  if (!/^https?:/.test(P.url || "")) return msg("สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เปิดหน้าสินค้าใน Shopee แล้วกด ➕ ในแผงเพื่อให้อ่านตัวเลือกได้", "err");
+  $("chkPrice").disabled = true; msg("กำลังเปิดหน้าสินค้าเบื้องหลังเพื่ออ่านราคา/ตัวเลือก/โปร…");
+  const r = await checkPrice(true);
+  $("chkPrice").disabled = false;
+  r.error ? msg(r.error, "err") : msg("อัปเดตราคา/ตัวเลือกแล้ว — กด ✨ ให้ AI เขียนสคริปต์ใหม่ หรือ 📝 แม่แบบ", "ok");
+});
+
 async function aiScript() {
-  const r = await writeClipScript(P, { tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
+  if (/^https?:/.test(P.url || "") && !Array.isArray(P.variants)) {
+    msg("กำลังเช็กราคาและตัวเลือกจากหน้าสินค้า (กันพูดราคาผิด)…");
+    await checkPrice(false);
+  }
+  const r = await writeClipScript(P, { promo: promoOpts(), tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
   if (r.error) return r;
   S = r.script;
   renderScript();
@@ -277,7 +319,7 @@ $("aiScript").addEventListener("click", async () => {
   $("aiScript").disabled = false;
   r.error ? msg(r.error, "err") : msg("ได้สคริปต์แล้ว แก้ไขได้ตามใจ แล้วกด ▶️ ดูตัวอย่าง", "ok");
 });
-$("tplScript").addEventListener("click", () => { if (P) { S = templateClipScript(P); renderScript(); } });
+$("tplScript").addEventListener("click", () => { if (P) { S = templateClipScript(P, { promo: promoOpts() }); renderScript(); } });
 
 // ---------- voice + music ----------
 $("voice").innerHTML = `<option value="random">🎲 สุ่มเสียงทุกคลิป</option>` +
@@ -544,8 +586,9 @@ function drawFrame(t) {
     cx.fillStyle = "#ffe14d"; cx.strokeStyle = th.a; cx.lineWidth = 8 * u;
     cx.beginPath(); cx.arc(0, 0, 96 * u, 0, Math.PI * 2); cx.fill(); cx.stroke();
     cx.fillStyle = th.a; cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.font = `700 ${26 * u}px ${FONT}`; cx.fillText("ราคาเพียง", 0, -34 * u);
-    const pr = "฿" + P.price;
+    const pf = priceFacts(P);
+    cx.font = `700 ${26 * u}px ${FONT}`; cx.fillText(pf.from ? "เริ่มต้น" : "ราคาเพียง", 0, -34 * u);
+    const pr = pf.short;
     cx.font = `900 ${Math.min(58, 300 / glen(pr)) * u}px ${FONT}`; cx.fillText(pr, 0, 16 * u);
     cx.restore();
   }
@@ -572,8 +615,10 @@ function drawEnd(t, lt, m, th, W, H, u) {
   textBox(cx, name, W / 2, y0 + sz + 30 * u, W - 80 * u, 34 * u, "#fff", "#0007", 1, 2);
   if ($("showPrice").checked && P?.price) {
     cx.font = `900 ${84 * u}px ${FONT}`; cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.lineWidth = 10 * u; cx.strokeStyle = th.a; cx.strokeText("฿" + P.price, W / 2, 900 * u);
-    cx.fillStyle = "#ffe14d"; cx.fillText("฿" + P.price, W / 2, 900 * u);
+    const pl = priceFacts(P).label;
+    cx.font = `900 ${Math.min(84, 1100 / glen(pl)) * u}px ${FONT}`;
+    cx.lineWidth = 10 * u; cx.strokeStyle = th.a; cx.strokeText(pl, W / 2, 900 * u);
+    cx.fillStyle = "#ffe14d"; cx.fillText(pl, W / 2, 900 * u);
   }
   const pulse = 1 + Math.sin(lt * 7) * 0.05;
   textBox(cx, S.cta || "กดตะกร้าเลย 🛒", W / 2, 990 * u, W - 120 * u, 66 * u, "#fff", th.a, pop(lt) * pulse, 1);
@@ -837,7 +882,7 @@ $("preview").addEventListener("click", async () => {
 $("make").addEventListener("click", async () => {
   lock(true);
   try {
-    if (!S.scenes.length) { S = templateClipScript(P); renderScript(); }
+    if (!S.scenes.length) { S = templateClipScript(P, { promo: promoOpts() }); renderScript(); }
     msg("🎬 กำลังอัดคลิป… เปิดแท็บนี้ค้างไว้");
     const blob = await play(true);
     const err = $("msg").className.includes("err");
@@ -868,7 +913,7 @@ $("auto").addEventListener("click", async () => {
     }
     msg(tag + "AI กำลังเขียนสคริปต์: " + P.title.slice(0, 40));
     const r = await aiScript();
-    if (r.error) { S = templateClipScript(P); renderScript(); notes.push(P.title.slice(0, 30) + ": ใช้แม่แบบแทน AI (" + r.error + ")"); }
+    if (r.error) { S = templateClipScript(P, { promo: promoOpts() }); renderScript(); notes.push(P.title.slice(0, 30) + ": ใช้แม่แบบแทน AI (" + r.error + ")"); }
     if (stopAll) break;
     msg(tag + "กำลังทำเสียงพากย์และอัดคลิป… เปิดแท็บนี้ค้างไว้");
     try {
@@ -889,8 +934,9 @@ async function selectProduct(id) {
   voiceCache = { key: "", buf: null };
   newPicks();                                   // 🎲 a new random voice / style / song for each product
   $("out").hidden = true;
-  S = P?.clipScript ? structuredClone(P.clipScript) : P ? templateClipScript(P) : { hook: "", scenes: [], cta: "", caption: "" };
+  S = P?.clipScript ? structuredClone(P.clipScript) : P ? templateClipScript(P, { promo: promoOpts() }) : { hook: "", scenes: [], cta: "", caption: "" };
   renderScript();
+  renderPriceInfo();
   renderLink();
   if (P) await loadMedia(P);
 }
@@ -899,7 +945,7 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");

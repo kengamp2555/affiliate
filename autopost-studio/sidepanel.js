@@ -83,7 +83,8 @@ $("grab").addEventListener("click", async () => {
   const p = r.product;
   const dup = products.find(x => x.url.split("?")[0] === p.url.split("?")[0]);
   if (dup) {
-    Object.assign(dup, { title: p.title, price: p.price || dup.price, desc: p.desc || dup.desc, images: p.images.length ? p.images : dup.images });
+    Object.assign(dup, { title: p.title, price: p.price || dup.price, priceMax: p.priceMax || "", variants: p.variants || [], promo: p.promo || dup.promo,
+      desc: p.desc || dup.desc, images: p.images.length ? p.images : dup.images });
     msg($("grabMsg"), "อัปเดตสินค้าเดิมแล้ว: " + p.title, "ok");
   } else {
     products.unshift({ id: uid(), ...p, link: "", captions: {}, addedAt: Date.now() });
