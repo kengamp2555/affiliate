@@ -654,6 +654,13 @@ $("postBoth").addEventListener("click", async () => {
   $("postBoth").disabled = true; $("postSp").disabled = true;
   msg("📱 กำลังส่งงานไป iPhone…");
   const sp = await send({ cmd: "postClip", id: lastClipId, platform: "shopeeip" });
+  // say why Shopee did not start BEFORE Facebook takes the screen (a message on this page is hidden behind the new tab)
+  if (sp?.error) {
+    msg("📱 Shopee ไม่ได้เริ่ม: " + sp.error, "err");
+    if (!confirm("📱 Shopee Video (iPhone) ไม่ได้เริ่ม:\n" + sp.error + "\n\nกด OK เพื่อโพสต์ Facebook Reels อย่างเดียว / ยกเลิก เพื่อไม่โพสต์")) {
+      $("postBoth").disabled = false; $("postSp").disabled = false; return;
+    }
+  }
   msg("📘 กำลังเปิด Facebook…");
   const fb = await send({ cmd: "postClip", id: lastClipId, platform: "fbreels" });
   $("postBoth").disabled = false; $("postSp").disabled = false;

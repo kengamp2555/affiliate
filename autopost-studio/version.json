@@ -1,5 +1,5 @@
 {
-  "version": "0.8.4",
+  "version": "0.8.5",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "🚀 หน้าสร้างคลิป: ปุ่มใหม่ \"โพสต์ Facebook Reels + Shopee Video พร้อมกัน\" — กดครั้งเดียว ส่งงานให้ iPhone ทำ Shopee Video และเปิด Facebook Reels ไปพร้อมกัน; ปุ่มโพสต์ใต้คลิปขึ้นบรรทัดใหม่ได้ ไม่ล้นกรอบแล้ว"
+  "notes": "🚀 ปุ่มโพสต์ FB + Shopee พร้อมกัน: ถ้า Shopee (iPhone) เริ่มไม่ได้ (เช่น ครบจำนวนต่อวัน) จะขึ้นหน้าต่างบอกสาเหตุก่อนเปิด Facebook แล้วให้เลือกว่าจะโพสต์ Facebook อย่างเดียวไหม; สถานะ \"iPhone กำลังโพสต์อยู่\" ที่ค้างจะเช็กกับ Mac ใหม่ ไม่ล็อกปุ่มโดยไม่จำเป็น"
 }

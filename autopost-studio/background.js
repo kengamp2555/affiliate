@@ -158,9 +158,14 @@ async function clipToDisk(c) {
 }
 async function postShopeeIphone(c) {
   const { settings = {}, spLog = [], spStatus } = await chrome.storage.local.get(["settings", "spLog", "spStatus"]);
-  if (spStatus?.state === "running" && Date.now() - spStatus.at < 10 * 60e3) throw new Error("iPhone กำลังโพสต์คลิปอื่นอยู่ รอให้เสร็จก่อน");
+  if (spStatus?.state === "running" && Date.now() - spStatus.at < 10 * 60e3) {
+    // the stored status can be stale (the watcher stops when Chrome restarts the extension) → ask the Mac
+    const st = await chrome.runtime.sendNativeMessage(HOST, { cmd: "shopeeStatus" }).catch(() => null);
+    if (!st || st.state === "running") throw new Error("iPhone กำลังโพสต์คลิปอื่นอยู่ รอให้เสร็จก่อน");
+    await chrome.storage.local.set({ spStatus: { ...st, title: spStatus.title } });
+  }
   const max = +settings.spMaxDay || 5;
-  if (spToday(spLog) >= max) throw new Error(`วันนี้โพสต์ Shopee Video ไปแล้ว ${spToday(spLog)} คลิป (ตั้งไว้สูงสุด ${max}/วัน เพื่อไม่ให้ Shopee มองว่าเป็นบอท)`);
+  if (spToday(spLog) >= max) throw new Error(`วันนี้โพสต์ Shopee Video ไปแล้ว ${spToday(spLog)} คลิป (ตั้งไว้สูงสุด ${max}/วัน เพื่อไม่ให้ Shopee มองว่าเป็นบอท — เพิ่มได้ที่ช่อง "Shopee สูงสุด/วัน" ในหน้าสร้างคลิป)`);
   const file = await clipToDisk(c);
   const jobId = c.id + "-" + Date.now().toString(36);
   let r;
