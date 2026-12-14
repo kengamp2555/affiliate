@@ -1,5 +1,5 @@
 {
-  "version": "0.8.2",
+  "version": "0.8.3",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "📱 Shopee Video (iPhone): แก้คลิปจากส่วนขยายขึ้น 'โหลดข้อมูลไม่สำเร็จ'/ภาพปกว่างในแอป Shopee — Mac แปลงคลิปเป็น MP4 มาตรฐาน (H.264, 30fps คงที่, ไฟล์เล็กลง ~5 เท่า) ก่อนส่งเข้า iPhone ทุกครั้ง"
+  "notes": "📱 Shopee Video (iPhone): เร็วขึ้น (~80 → ~60 วินาที) — ติ๊กคลิปล่าสุดในคลังภาพทันทีโดยไม่ต้องกดแท็บวิดีโอก่อน (กดแท็บวิดีโอเฉพาะตอนติ๊กไม่ติด) และลดเวลารอระหว่างขั้นตอน"
 }

@@ -2,7 +2,7 @@
 // usage: node post-shopee.mjs job.json
 //   job = { id, file, link, caption, auto, aiLabel }
 // Steps: copy the clip into the "AutoPost Drop" helper app → it saves it to Photos → start WebDriverAgent →
-// Shopee: Live & Video → create → คลังภาพ → วิดีโอ → newest clip → ถัดไป ×2 → เพิ่มสินค้า → 🔗 link → นำเข้า →
+// Shopee: Live & Video → create → คลังภาพ → newest clip (วิดีโอ tab only if that tap misses) → ถัดไป ×2 → เพิ่มสินค้า → 🔗 link → นำเข้า →
 // เลือกทั้งหมด → เพิ่ม → caption → (AI label) → โพสต์ only when job.auto.
 // Progress goes to ~/AutoPostPhone/status.json (read by host.sh "shopeeStatus").
 // Machine-specific values (Apple team id, bundle ids, WDA project path) live in ~/AutoPostPhone/config.json.
@@ -139,36 +139,47 @@ async function shopee(p) {
 
   status("running", "เปิดแอป Shopee…");
   await p.terminate(SHOPEE); await humanPause(1500);
-  await p.activate(SHOPEE); await sleep(5000);
-  await p.tapEl(await must(p, [lbl("Live & Video"), 'type == "XCUIElementTypeStaticText" AND label CONTAINS "Video" AND visible == 1'], "แท็บ Live & Video", 20000));
-  await humanPause(2500);
-  const create = await must(p, 'name == "click top right create icon"', "ปุ่มสร้างวิดีโอ");
+  await p.activate(SHOPEE); await humanPause(1500);
+  const liveTab = await must(p, [lbl("Live & Video"), 'type == "XCUIElementTypeStaticText" AND label CONTAINS "Video" AND visible == 1'], "แท็บ Live & Video", 20000);
+  await humanPause(800);
+  // the app may still be starting up and ignore the first tap → tap until the create button shows
+  const lr = await p.rect(liveTab);
+  const create = await tapUntil(p, () => p.tap(lr.x + lr.width / 2, lr.y + lr.height / 2), 'name == "click top right create icon"', "แท็บ Live & Video");
+  await humanPause(800);
   const gal = await tapUntil(p, () => p.tapEl(create), lbl("คลังภาพ"), "หน้ากล้องของ Shopee");
-  await humanPause(2500);
+  await humanPause(1000);
 
   status("running", "เลือกคลิปจากคลังภาพ…");
   const gr = await p.rect(gal);                          // tap the thumbnail above the "คลังภาพ" label
   await tapUntil(p, () => p.tap(gr.x + gr.width / 2, gr.y - 20 * sy), 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "คลังภาพ");
-  await humanPause(2000);
-  const vidTab = (await p.rects('type == "XCUIElementTypeButton" AND label == "วิดีโอ" AND visible == 1')).find((r) => r.y < 250 * sy);
-  if (vidTab) { await p.tap(vidTab.x + vidTab.width / 2, vidTab.y + vidTab.height / 2); await humanPause(1500); }
+  await humanPause(800);
+  // the clip was just saved, so it is the newest item: tick its circle straight away;
+  // only when that does not take, switch to the "วิดีโอ" tab and tick again
+  const picked = 'type == "XCUIElementTypeButton" AND label BEGINSWITH "ถัดไป (" AND visible == 1';   // "ถัดไป (1)"
   await at(81, 174);                                     // selection circle of the newest item
-  await humanPause(1200);
-  // after a pick the button reads "ถัดไป (1)"
-  await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label BEGINSWITH "ถัดไป (" AND visible == 1', "ปุ่มถัดไป (1) — เลือกคลิปไม่ติด"));
+  let nextBtn = await p.waitFor(picked, 2500);
+  if (!nextBtn) {
+    log("pick: first tap missed, using the วิดีโอ tab");
+    const vidTab = (await p.rects('type == "XCUIElementTypeButton" AND label == "วิดีโอ" AND visible == 1')).find((r) => r.y < 250 * sy);
+    if (vidTab) { await p.tap(vidTab.x + vidTab.width / 2, vidTab.y + vidTab.height / 2); await humanPause(1200); }
+    await at(81, 174);
+    nextBtn = await must(p, picked, "ปุ่มถัดไป (1) — เลือกคลิปไม่ติด");
+  }
+  await humanPause(500);
+  await p.tapEl(nextBtn);
   await must(p, [lbl("ตัด"), lbl("ฟิลเตอร์")], "หน้าตัดต่อ", 30000);
-  await humanPause(1500);
+  await humanPause(800);
   await p.tapEl(await must(p, 'type == "XCUIElementTypeButton" AND label == "ถัดไป" AND visible == 1', "ปุ่มถัดไป (ตัดต่อ)"));
   await must(p, lbl("เพิ่มแคปชั่น"), "หน้าเพิ่มแคปชั่น", 30000);
-  await humanPause(1500);
+  await humanPause(900);
 
   let product = "";
   if (job.link) {
     status("running", "ปักตะกร้าสินค้าจากลิงก์…");
-    await at(275, 293); await humanPause(2500);          // "เพิ่มสินค้า" row
-    await must(p, lbl("เพิ่มสินค้า"), "หน้าเพิ่มสินค้า");
-    await at(365, 76); await humanPause(2000);           // 🔗 enter product links
-    await must(p, lbl("กรอกลิงก์สินค้า"), "หน้ากรอกลิงก์สินค้า");
+    // "เพิ่มสินค้า" row (its label is on the caption page too, so it cannot tell that the page opened)
+    await at(275, 293); await humanPause(1500);
+    await tapUntil(p, () => at(365, 76), lbl("กรอกลิงก์สินค้า"), "หน้ากรอกลิงก์สินค้า");  // 🔗 enter product links
+    await humanPause(500);
     const box = await must(p, 'type == "XCUIElementTypeTextView" AND visible == 1', "ช่องลิงก์สินค้า");
     await p.click(box); await humanPause(800);
     await p.type(box, job.link); await humanPause(1200);
