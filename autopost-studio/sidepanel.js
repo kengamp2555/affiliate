@@ -212,26 +212,32 @@ $("oApiSearch").addEventListener("click", () => offerSearch(1));
 $("oMore").addEventListener("click", () => offerSearch(oPage + 1));
 $("oKey").addEventListener("keydown", (e) => { if (e.key === "Enter") affPortalSearch(); });
 $("oSearch").addEventListener("click", affPortalSearch);
+$("oStop").addEventListener("click", async () => {
+  $("oStop").disabled = true;
+  msg($("hMsg"), "⏹ กำลังหยุด… (รอให้อ่านการ์ดที่ค้างอยู่จบ)");
+  await send({ cmd: "affStop" });
+});
 let lastDebug = "";
 $("hDebug").addEventListener("click", (e) => copy(lastDebug, e.target));
 async function affPortalSearch() {
   const kw = $("oKey").value.trim();
   if (!kw) return msg($("hMsg"), "พิมพ์ชื่อสินค้าก่อน", "err");
   const pages = +$("oPages").value, links = $("oLinks").checked;
-  $("oSearch").disabled = true;
+  $("oSearch").disabled = true; $("oStop").hidden = false; $("oStop").disabled = false;
   msg($("hMsg"), `กำลังค้น "${kw}" ในหน้า Shopee Affiliate (${pages} หน้า${links ? " + เอาลิงก์" : ""})… อย่าปิดแท็บนั้นระหว่างทำงาน`);
   busy(true);
   const r = await send({ cmd: "affSearch", keyword: kw, pages, getLinks: links });
   busy(false);
-  $("oSearch").disabled = false;
+  $("oSearch").disabled = false; $("oStop").hidden = true;
   if (r.error) return msg($("hMsg"), r.error, "err");
+  if (r.stopped && !r.items.length) return msg($("hMsg"), `⏹ หยุดค้น "${kw}" แล้ว — แก้คำค้นแล้วกดค้นหาใหม่ได้เลย`, "ok");
   hotItems = [];
   mergeHot(r.items);
   $("hSort").value = "score";
   lastDebug = JSON.stringify({ v: chrome.runtime.getManifest().version, pages, pagesRead: r.pagesRead, count: r.items.length, ...r.debug }, null, 1);
   $("hDebug").hidden = false;
   const withLink = r.items.filter(i => i.link).length;
-  msg($("hMsg"), `"${kw}": อ่าน ${r.pagesRead}/${pages} หน้า เจอ ${r.items.length} สินค้า${withLink ? ` (มีลิงก์ ${withLink})` : ""} • เรียงตามความคุ้ม เปลี่ยนการเรียงได้ด้านล่าง`, "ok");
+  msg($("hMsg"), (r.stopped ? "⏹ หยุดแล้ว — " : "") + `"${kw}": อ่าน ${r.pagesRead}/${pages} หน้า เจอ ${r.items.length} สินค้า${withLink ? ` (มีลิงก์ ${withLink})` : ""} • เรียงตามความคุ้ม เปลี่ยนการเรียงได้ด้านล่าง`, "ok");
   renderHot();
 }
 $("hList").addEventListener("change", (e) => {

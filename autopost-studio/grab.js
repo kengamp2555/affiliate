@@ -189,6 +189,9 @@ async function readAffOffersInPage(scrolls) {
 // "เอา ลิงก์" on each card to read the affiliate link from the popup.
 async function affSearchInPage(keyword, pages, getLinks) {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  // ⏹ the side panel's stop button sets window.__apStop (background "affStop") → return what was read so far
+  window.__apStop = false;
+  const stopped = () => window.__apStop === true;
   const vis = (el) => el && el.offsetParent !== null;
   const setVal = (el, v) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
@@ -329,6 +332,7 @@ async function affSearchInPage(keyword, pages, getLinks) {
       placeholders = new Set([...placeholders, ...[...tally].filter(([u, n]) => n >= 3).map(([u]) => u)]); };
     countPics();
     for (const [n, c] of list.entries()) {
+      if (stopped()) break;
       if (n % 4 === 3) countPics();
       c.scrollIntoView({ block: "center" });
       for (let t = 0; t < 12 && !loaded(c); t++) await sleep(100);
@@ -381,24 +385,25 @@ async function affSearchInPage(keyword, pages, getLinks) {
     else input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
     await waitChange(before, 10000);
   }
-  for (let t = 0; t < 10000 && !cards().length; t += 300) await sleep(300);
+  for (let t = 0; t < 10000 && !cards().length && !stopped(); t += 300) await sleep(300);
+  if (stopped()) return { items: [], pagesRead: 0, stopped: true, debug };
   if (!cards().length) return { error: "ไม่เจอการ์ดสินค้าในหน้านี้ (ลองคำค้นอื่น)" };
 
   // 2) Read N pages
   const items = new Map();
   let read = 0;
-  for (let pg = 0; pg < Math.max(1, pages || 1); pg++) {
+  for (let pg = 0; pg < Math.max(1, pages || 1) && !stopped(); pg++) {
     await loadImages();
-    for (const c of cards()) {
+    for (const c of cards()) {               // reading a card is quick: still read this page after a stop
       const it = readCard(c);
       if (!it.title) continue;
-      if (getLinks && !it.link) it.link = await linkFor(c);
+      if (getLinks && !it.link && !stopped()) it.link = await linkFor(c);   // the slow part: skipped after a stop
       delete it._card;
       if (!it.url) it.url = it.link || "aff:" + it.title;
       items.set(it.url, it);
     }
     read++;
-    if (pg === (pages || 1) - 1) break;
+    if (pg === (pages || 1) - 1 || stopped()) break;
     const target = pageButton(pg + 2);
     if (!target) { debug.pager = pagerDebug(); break; }
     const before = signature();
@@ -408,5 +413,5 @@ async function affSearchInPage(keyword, pages, getLinks) {
     if (!(await waitChange(before, 12000))) { debug.pager = "no change after clicking page " + (pg + 2) + " · " + pagerDebug(); break; }
     window.scrollTo(0, 0);
   }
-  return { items: [...items.values()], pagesRead: read, debug };
+  return { items: [...items.values()], pagesRead: read, stopped: stopped(), debug };
 }

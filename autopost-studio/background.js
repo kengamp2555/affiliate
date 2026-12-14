@@ -302,11 +302,17 @@ async function runAffSearch(tabId, keyword, pages, getLinks) {
       target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages || 1, !!getLinks]
     });
     const r = res?.result || { error: "ไม่ได้ผลลัพธ์" };
-    if (r.items && !r.items.length) return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
+    if (r.items && !r.items.length && !r.stopped) return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
     return r;
   } catch (e) {
     return { error: "อ่านหน้า Shopee Affiliate ไม่ได้: " + (e.message || e) };
   }
+}
+// ⏹ stop a running portal search: the page script checks window.__apStop between cards and pages
+async function affStop() {
+  const tabs = await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/*" });
+  for (const t of tabs) await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: () => { window.__apStop = true; } }).catch(() => {});
+  return { ok: true };
 }
 async function affSearch(keyword, pages, getLinks) {
   let [tab] = await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/offer/product_offer*" });
@@ -377,6 +383,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
       case "affSearch": return affSearch(msg.keyword, msg.pages, msg.getLinks);
+      case "affStop": return affStop();
       case "aff": return makeAffiliateLink(msg.url, msg.subId);
       case "write": return writeCaptions(msg.product, msg.opts);
       case "template": return { text: templateCaption(msg.product, msg.platform, msg.link) };
