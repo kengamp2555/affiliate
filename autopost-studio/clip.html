@@ -65,7 +65,14 @@
 
     <div class="card">
       <b>🔊 เสียง</b>
-      <label class="check"><input type="checkbox" id="voiceOn" checked> เสียงพากย์ AI (Gemini)</label>
+      <label class="check"><input type="checkbox" id="voiceOn" checked> เสียงพากย์ AI</label>
+      <div><label>ใช้เสียงจาก</label>
+        <select id="ttsProv">
+          <option value="auto">อัตโนมัติ: Gemini → หมดโควตาใช้ Azure → เสียง Mac</option>
+          <option value="gemini">Gemini อย่างเดียว</option>
+          <option value="azure">Azure อย่างเดียว</option>
+          <option value="mac">เสียง Mac (Kanya) อย่างเดียว</option>
+        </select></div>
       <div class="row">
         <div class="grow"><label>เสียง</label><select id="voice"></select></div>
         <div class="grow"><label>สไตล์การพูด</label>

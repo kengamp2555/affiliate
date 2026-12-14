@@ -548,7 +548,38 @@ function renderSettings() {
   $("setTgToken").value = settings.tgToken || "";
   $("setTgChat").value = settings.tgChat || "";
   $("tgState").textContent = settings.tgToken && settings.tgChat ? "✅ ตั้งค่าแล้ว" : "";
+  $("setAzKey").value = settings.azureKey || "";
+  $("setAzRegion").value = settings.azureRegion || "southeastasia";
+  $("azState").textContent = settings.azureKey ? "✅ Azure ตั้งค่าแล้ว" : "";
 }
+// 🔊 voice tests: the Azure test uses the key typed in the box (saved or not)
+async function playVoice(r) {
+  const ac = new AudioContext();
+  let buf;
+  if (r.encoded) buf = await ac.decodeAudioData(r.encoded);
+  else { buf = ac.createBuffer(1, r.pcm.length, r.rate); const ch = buf.getChannelData(0); for (let i = 0; i < r.pcm.length; i++) ch[i] = r.pcm[i] / 32768; }
+  const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start();
+}
+const SAMPLE = "สวัสดีครับ นี่คือเสียงพากย์ทดสอบ พัดลมไร้สาย ราคาเริ่มต้นเพียง หนึ่งพันเจ็ดร้อยสามสิบบาท กดตะกร้าได้เลย";
+$("azTest").addEventListener("click", async () => {
+  const key = $("setAzKey").value.trim(), region = $("setAzRegion").value.trim() || "southeastasia";
+  if (!key) return msg($("azMsg"), "วาง KEY 1 ก่อน", "err");
+  msg($("azMsg"), "กำลังขอเสียงจาก Azure…");
+  const { settings: stored = {} } = await chrome.storage.local.get("settings");
+  await chrome.storage.local.set({ settings: { ...stored, azureKey: key, azureRegion: region } });
+  const r = await azureTTS(SAMPLE, "Kore", "");
+  if (r.error) return msg($("azMsg"), r.error, "err");
+  await playVoice(r);
+  $("azState").textContent = "✅ Azure ตั้งค่าแล้ว";
+  msg($("azMsg"), `✅ ใช้ได้ (${r.label}) — บันทึก key ไว้แล้ว`, "ok");
+});
+$("macTest").addEventListener("click", async () => {
+  msg($("azMsg"), "กำลังให้ Mac อ่านออกเสียง…");
+  const r = await macTTS(SAMPLE, "Kore", "");
+  if (r.error) return msg($("azMsg"), r.error, "err");
+  await playVoice(r);
+  msg($("azMsg"), `✅ เสียง Mac ใช้ได้ (${r.label})`, "ok");
+});
 $("tgFind").addEventListener("click", async () => {
   const token = $("setTgToken").value.trim();
   if (!token) return msg($("tgMsg"), "วาง Bot token ก่อน", "err");
@@ -566,6 +597,7 @@ $("setSave").addEventListener("click", async () => {
   settings = {
     ...settings, ...stored,            // keep other stored settings (clip options, TTS model…)
     tgToken: $("setTgToken").value.trim(), tgChat: $("setTgChat").value.trim(),
+    azureKey: $("setAzKey").value.trim(), azureRegion: $("setAzRegion").value.trim() || "southeastasia",
     geminiKey: $("setKey").value.trim(), geminiModel: $("setModel").value.trim() || DEFAULTS.geminiModel,
     subId: $("setSub").value.trim(), platforms: chosenPlats("sp"),
     shopeeAppId: $("setAppId").value.trim(), shopeeSecret: $("setSecret").value.trim()

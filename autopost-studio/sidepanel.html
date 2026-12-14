@@ -195,6 +195,19 @@
     <div class="row"><input id="setTgChat" class="grow" placeholder="Chat ID"><button id="tgFind" class="sm">🔍 หาแชตของฉัน</button><button id="tgTest" class="sm">📨 ทดสอบ</button></div>
     <div id="tgMsg" class="msg"></div>
   </details>
+  <details class="card" id="azBox">
+    <summary><b>🎤 เสียงพากย์สำรอง (เมื่อโควตา Gemini หมด)</b> <span id="azState" class="small muted"></span></summary>
+    <div class="small">ลำดับอัตโนมัติ: Gemini → <b>Azure</b> (ฟรี 500,000 ตัวอักษร/เดือน ≈ 2,500 คลิป) → <b>เสียง Mac</b> (ฟรีไม่จำกัด ไม่ต้องสมัคร)</div>
+    <ol class="small" style="margin:4px 0;padding-left:18px">
+      <li>เข้า <b>portal.azure.com</b> ล็อกอินบัญชี Microsoft (ครั้งแรกต้องยืนยันบัตร แต่แพ็กเกจ Free F0 ไม่เก็บเงิน)</li>
+      <li>ค้นหา <b>Speech service</b> → <b>Create</b> → Resource group: สร้างใหม่ เช่น autopost • Region: <b>Southeast Asia</b> • Name: อะไรก็ได้ • Pricing tier: <b>Free F0</b> → Review + create → Create</li>
+      <li>เปิดตัวที่สร้าง → เมนู <b>Keys and Endpoint</b> → คัดลอก <b>KEY 1</b> และ <b>Location/Region</b></li>
+      <li>วางด้านล่าง → 🔊 ทดสอบ → 💾 บันทึก</li>
+    </ol>
+    <input id="setAzKey" type="password" placeholder="Azure Speech KEY 1" autocomplete="off">
+    <div class="row"><input id="setAzRegion" class="grow" placeholder="region เช่น southeastasia"><button id="azTest" class="sm">🔊 ทดสอบ Azure</button><button id="macTest" class="sm">🔊 ทดสอบเสียง Mac</button></div>
+    <div id="azMsg" class="msg"></div>
+  </details>
   <button id="setSave" class="btn">💾 บันทึก</button>
   <div id="setMsg" class="msg"></div>
   <div class="card" style="margin-top:8px">

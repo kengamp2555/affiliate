@@ -226,6 +226,72 @@ async function geminiTTS(text, voice = "Kore", style = "") {
   return { pcm: new Int16Array(bytes.buffer, 0, bytes.length >> 1), rate, model };
 }
 
+// ---------- 🎤 Backup voices: Microsoft Azure Speech (free F0: 500,000 chars/month) and the Mac's own Thai voice ----------
+// Gemini voice → closest Azure Thai neural voice
+const AZURE_VOICE = { Kore: "th-TH-PremwadeeNeural", Aoede: "th-TH-AcharaNeural", Leda: "th-TH-AcharaNeural",
+  Puck: "th-TH-NiwatNeural", Charon: "th-TH-NiwatNeural", Fenrir: "th-TH-NiwatNeural" };
+const xmlEsc = (s) => String(s).replace(/[<>&'"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c]));
+function voiceTempo(voice, style) {
+  const fast = /ตื่นเต้น|เร็ว/.test(style || ""), calm = /สบาย|เป็นกันเอง/.test(style || "");
+  return { fast, calm, deep: voice === "Charon" };
+}
+async function azureTTS(text, voice = "Kore", style = "") {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const key = (settings.azureKey || "").trim(), region = (settings.azureRegion || "southeastasia").trim().toLowerCase();
+  if (!key) return { error: "ยังไม่ได้ใส่ Azure Speech key (แท็บ ⚙️ ตั้งค่า → 🎤 เสียงพากย์สำรอง)", skip: true };
+  const name = AZURE_VOICE[voice] || "th-TH-PremwadeeNeural";
+  const t = voiceTempo(voice, style);
+  const ssml = `<speak version="1.0" xml:lang="th-TH"><voice name="${name}"><prosody rate="${t.fast ? "+12%" : t.calm ? "+0%" : "+6%"}" pitch="${t.fast ? "+5%" : t.deep ? "-6%" : "+0%"}">${xmlEsc(text)}</prosody></voice></speak>`;
+  let r;
+  try {
+    r = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+      method: "POST", body: ssml,
+      headers: { "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm" }
+    });
+  } catch (e) { return { error: `ต่อ Azure ไม่ได้ (เช็ก region "${region}"): ` + (e.message || e) }; }
+  if (r.status === 401 || r.status === 403) return { error: "Azure: key หรือ region ไม่ถูกต้อง (ดูใน Azure → Keys and Endpoint)" };
+  if (r.status === 429) return { error: "Azure: โควตาฟรีเดือนนี้เต็ม หรือเรียกถี่เกินไป" };
+  if (!r.ok) return { error: `Azure ตอบ ${r.status}: ` + (await r.text().catch(() => "")).slice(0, 120) };
+  const buf = await r.arrayBuffer();
+  if (buf.byteLength < 1000) return { error: "Azure ไม่ได้ส่งเสียงกลับมา" };
+  return { pcm: new Int16Array(buf, 0, buf.byteLength >> 1), rate: 24000, label: "Azure " + name.replace(/^th-TH-|Neural$/g, "") };
+}
+// The Mac's built-in Thai voice through the Native Messaging host (tools/host.sh "say") → AAC (m4a) bytes
+async function macTTS(text, voice = "Kore", style = "") {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const t = voiceTempo(voice, style);
+  let r;
+  try {
+    r = await chrome.runtime.sendNativeMessage("com.kengamp.autopost", { cmd: "say", text, voice: settings.macVoice || "Kanya", rate: String(t.fast ? 205 : t.calm ? 180 : 190) });
+  } catch (e) { return { error: "เสียง Mac ใช้ได้เฉพาะ Mac ที่ติดตั้งด้วย mac-install.sh" }; }
+  if (!r?.ok) return { error: "เสียง Mac: " + (r?.error || "ไม่ทราบสาเหตุ") };
+  if (!r.audio) return { error: "เสียง Mac: ตัวช่วยบน Mac ยังเป็นรุ่นเก่า กด 🔄 อัปเดตแล้วลองใหม่" };
+  const bin = atob(r.audio);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { encoded: bytes.buffer, label: "Mac " + (settings.macVoice || "Kanya") };
+}
+// Voice-over with fallback. prov: "auto" (Gemini → Azure → Mac) | "gemini" | "azure" | "mac"
+// → {pcm, rate} or {encoded} plus {label, notes[]}, or {error}
+const TTS_PROVIDERS = { gemini: "Gemini", azure: "Azure", mac: "เสียง Mac" };
+async function speakText(text, voice = "Kore", style = "", prov = "auto") {
+  const auto = prov === "auto" || !TTS_PROVIDERS[prov];
+  const order = auto ? ["gemini", "azure", "mac"] : [prov];
+  const notes = [];
+  for (const p of order) {
+    if (p === "gemini" && auto) {          // after a quota error, skip Gemini for a while instead of waiting on it each clip
+      const { ttsGeminiOffUntil = 0 } = await chrome.storage.session.get("ttsGeminiOffUntil").catch(() => ({}));
+      if (Date.now() < ttsGeminiOffUntil) { notes.push("Gemini โควตาเต็ม (พักไว้ชั่วคราว)"); continue; }
+    }
+    const r = p === "gemini" ? await geminiTTS(text, voice, style)
+      : p === "azure" ? await azureTTS(text, voice, style) : await macTTS(text, voice, style);
+    if (!r.error) return { ...r, label: r.label || "Gemini " + (TTS_VOICES[voice] || voice), provider: p, notes };
+    if (p === "gemini" && auto && /โควตา|429/.test(r.error)) await chrome.storage.session.set({ ttsGeminiOffUntil: Date.now() + 60 * 60e3 }).catch(() => {});
+    if (!(auto && r.skip)) notes.push(r.error);
+  }
+  return { error: notes.join(" • ") || "ทำเสียงพากย์ไม่ได้" };
+}
+
 // product: {title, price, desc, images, site}; opts: {platforms:[], tone, link, extra, useImage}
 async function writeCaptions(product, opts) {
   const plats = opts.platforms.filter(p => PLATFORMS[p]);

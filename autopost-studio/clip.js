@@ -419,16 +419,21 @@ async function getVoice() {
   const text = sayText();
   if (!text) return { buf: null };
   const { voice, style } = voiceChoice();
-  const key = [text, voice, style].join("|");
-  if (voiceCache.key === key) return { buf: voiceCache.buf };
-  const r = await geminiTTS(text, voice, style);
+  const prov = $("ttsProv").value;
+  const key = [text, voice, style, prov].join("|");
+  if (voiceCache.key === key) return { buf: voiceCache.buf, label: voiceCache.label, notes: [] };
+  const r = await speakText(text, voice, style, prov);
   if (r.error) return r;
   const a = getAC();
-  const buf = a.createBuffer(1, r.pcm.length, r.rate);
-  const ch = buf.getChannelData(0);
-  for (let i = 0; i < r.pcm.length; i++) ch[i] = r.pcm[i] / 32768;
-  voiceCache = { key, buf };
-  return { buf };
+  let buf;
+  if (r.encoded) buf = await a.decodeAudioData(r.encoded);
+  else {
+    buf = a.createBuffer(1, r.pcm.length, r.rate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < r.pcm.length; i++) ch[i] = r.pcm[i] / 32768;
+  }
+  voiceCache = { key, buf, label: r.label };
+  return { buf, label: r.label, notes: r.notes || [] };
 }
 
 // ---------- timeline ----------
@@ -644,8 +649,9 @@ async function play(record) {
   // say what the 🎲 picked
   const vc = voiceChoice();
   $("musicName").textContent = [
-    $("voiceOn").checked && v.buf ? `🎤 ${TTS_VOICES[vc.voice] || vc.voice} • ${[...$("vstyle").options].find(o => o.value === vc.style)?.textContent || ""}` : "",
-    m ? `🎵 ${m.name}` : ""].filter(Boolean).join("   ");
+    $("voiceOn").checked && v.buf ? `🎤 ${v.label || TTS_VOICES[vc.voice] || vc.voice} • ${[...$("vstyle").options].find(o => o.value === vc.style)?.textContent || ""}` : "",
+    m ? `🎵 ${m.name}` : "",
+    v.buf && v.notes?.length ? "⚠️ ใช้เสียงสำรองเพราะ: " + v.notes.join(" • ") : ""].filter(Boolean).join("   ");
   const a = getAC();
   await a.resume();
   TL = timeline(v.buf ? v.buf.duration : 0);
@@ -945,7 +951,7 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");
