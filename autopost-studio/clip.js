@@ -645,6 +645,22 @@ $("postSp").addEventListener("click", async () => {
   $("postSp").disabled = false;
   if (r?.error) msg(r.error, "err");
 });
+// both at once: the iPhone job runs in the background on the Mac while Facebook opens in a tab.
+// Shopee goes first so a missing affiliate link is made once and stored for the Facebook post too.
+$("postBoth").addEventListener("click", async () => {
+  if (!lastClipId) return;
+  if (!P.link && !/^https?:/.test(P.url || "") &&
+      !confirm("สินค้านี้ยังไม่มีลิงก์ Affiliate — ทั้ง Reels และ Shopee จะไม่มีลิงก์/ตะกร้าสินค้า\n\nวางลิงก์ในช่อง \"ลิงก์ Affiliate\" ก่อนดีกว่า\nกด OK เพื่อโพสต์ต่อโดยไม่มีลิงก์")) return;
+  $("postBoth").disabled = true; $("postSp").disabled = true;
+  msg("📱 กำลังส่งงานไป iPhone…");
+  const sp = await send({ cmd: "postClip", id: lastClipId, platform: "shopeeip" });
+  msg("📘 กำลังเปิด Facebook…");
+  const fb = await send({ cmd: "postClip", id: lastClipId, platform: "fbreels" });
+  $("postBoth").disabled = false; $("postSp").disabled = false;
+  const errs = [sp?.error && "Shopee: " + sp.error, fb?.error && "Facebook: " + fb.error].filter(Boolean);
+  if (errs.length) msg(errs.join(" • "), "err");
+  else msg("🚀 ส่งงานแล้ว — Facebook เปิดในแท็บใหม่, iPhone กำลังทำ Shopee Video อยู่ (สถานะจะขึ้นตรงนี้)", "ok");
+});
 // progress of the iPhone job (background polls the Mac helper and stores spStatus)
 chrome.storage.onChanged.addListener((ch) => {
   const st = ch.spStatus?.newValue;
@@ -708,7 +724,7 @@ $("copyCap").addEventListener("click", async () => {
 });
 
 function lock(on) {
-  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs", "postFb", "postTg", "postSp"]) $(id).disabled = on;
+  for (const id of ["preview", "make", "auto", "aiScript", "tplScript", "prod", "moreImgs", "postFb", "postTg", "postSp", "postBoth"]) $(id).disabled = on;
   $("stop").hidden = !on;
   chrome.storage.session.set({ busyUntil: on ? Date.now() + 30 * 60e3 : 0 }).catch(() => {});
 }

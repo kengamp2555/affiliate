@@ -1,5 +1,5 @@
 {
-  "version": "0.8.3",
+  "version": "0.8.4",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "📱 Shopee Video (iPhone): เร็วขึ้น (~80 → ~60 วินาที) — ติ๊กคลิปล่าสุดในคลังภาพทันทีโดยไม่ต้องกดแท็บวิดีโอก่อน (กดแท็บวิดีโอเฉพาะตอนติ๊กไม่ติด) และลดเวลารอระหว่างขั้นตอน"
+  "notes": "🚀 หน้าสร้างคลิป: ปุ่มใหม่ \"โพสต์ Facebook Reels + Shopee Video พร้อมกัน\" — กดครั้งเดียว ส่งงานให้ iPhone ทำ Shopee Video และเปิด Facebook Reels ไปพร้อมกัน; ปุ่มโพสต์ใต้คลิปขึ้นบรรทัดใหม่ได้ ไม่ล้นกรอบแล้ว"
 }
