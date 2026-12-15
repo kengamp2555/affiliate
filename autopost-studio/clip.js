@@ -291,13 +291,26 @@ async function checkPrice(force) {
   drawFrame(0.6);
   return { ok: true };
 }
+// type the right price by hand ("39" or "39-129") when the page shows something else
+$("editPrice").addEventListener("click", async () => {
+  if (!P) return;
+  const cur = P.price ? P.price + (P.priceMax ? "-" + P.priceMax : "") : "";
+  const v = prompt("ราคาที่ถูกต้อง (บาท) — ราคาเดียวพิมพ์ 39, มีหลายตัวเลือกพิมพ์ 39-129", cur);
+  if (v == null) return;
+  const m = v.replace(/[,฿\s]/g, "").match(/^(\d+(?:\.\d+)?)(?:[-–~](\d+(?:\.\d+)?))?$/);
+  if (!m) return msg("พิมพ์เป็นตัวเลข เช่น 39 หรือ 39-129", "err");
+  const hi = m[2] && +m[2] > +m[1] ? m[2] : "";
+  await patchProduct(P.id, { price: m[1], priceMax: hi, ...(hi && !(P.variants || []).length ? { variants: ["หลายแบบ"] } : {}) });
+  renderPriceInfo(); fillSelect(); $("prod").value = P.id; drawFrame(0.6);
+  msg("แก้ราคาแล้ว — กด ✨ ให้ AI เขียนสคริปต์ใหม่ หรือ 📝 แม่แบบ (สคริปต์เดิมยังพูดราคาเก่า)", "ok");
+});
 $("chkPrice").addEventListener("click", async () => {
   if (!P) return;
   if (!/^https?:/.test(P.url || "")) return msg("สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เปิดหน้าสินค้าใน Shopee แล้วกด ➕ ในแผงเพื่อให้อ่านตัวเลือกได้", "err");
   $("chkPrice").disabled = true; msg("กำลังเปิดหน้าสินค้าเบื้องหลังเพื่ออ่านราคา/ตัวเลือก/โปร…");
   const r = await checkPrice(true);
   $("chkPrice").disabled = false;
-  r.error ? msg(r.error, "err") : msg("อัปเดตราคา/ตัวเลือกแล้ว — กด ✨ ให้ AI เขียนสคริปต์ใหม่ หรือ 📝 แม่แบบ", "ok");
+  r.error ? msg(r.error, "err") : msg(`อัปเดตแล้ว: ${$("priceInfo").textContent} — ถ้าราคายังไม่ตรงหน้า Shopee กด ✏️ แก้ราคา แล้วกด ✨ ให้ AI เขียนสคริปต์ใหม่ (สคริปต์เดิมยังพูดราคาเก่า)`, "ok");
 });
 
 async function aiScript() {
