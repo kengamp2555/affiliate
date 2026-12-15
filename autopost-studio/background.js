@@ -121,10 +121,21 @@ async function postClip(id, platform) {
     if (r.link) { c.link = r.link; p.link = r.link; await chrome.storage.local.set({ products }); }
   }
   if (c.link) await putClip(c);
-  if (platform === "telegram") { await tgSendClip(c); return { ok: true }; }
-  if (platform === "fbreels") return postFacebook(c);
-  if (platform === "shopeeip") return postShopeeIphone(c);
-  throw new Error("ไม่รู้จักแพลตฟอร์ม " + platform);
+  let r;
+  if (platform === "telegram") { await tgSendClip(c); r = { ok: true }; }
+  else if (platform === "fbreels") r = await postFacebook(c);
+  else if (platform === "shopeeip") r = await postShopeeIphone(c);
+  else throw new Error("ไม่รู้จักแพลตฟอร์ม " + platform);
+  await markPosted(c.productId, platform);
+  return r;
+}
+// remember where a product's clip was sent (side panel shows "โพสต์แล้ว: 📘 FB, 📱 Shopee")
+async function markPosted(productId, platform) {
+  const { products = [] } = await chrome.storage.local.get("products");   // re-read: posting took a while
+  const p = products.find(x => x.id === productId);
+  if (!p) return;
+  p.posted = { ...(p.posted || {}), [platform]: Date.now() };
+  await chrome.storage.local.set({ products });
 }
 
 // ---------- 📱 Shopee Video through the iPhone plugged into this Mac ----------

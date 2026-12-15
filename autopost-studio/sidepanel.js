@@ -103,7 +103,20 @@ function visibleProducts() {
   if (sort === "sold") list = [...list].sort((x, y) => (y.sold || 0) - (x.sold || 0));
   if (sort === "comm") list = [...list].sort((x, y) => (y.commission || 0) - (x.commission || 0) || (y.commRate || 0) - (x.commRate || 0));
   if (sort === "nocap") list = list.filter(p => !Object.keys(p.captions || {}).length);
+  if (sort === "noclip") list = list.filter(p => !p.clip);
   return list;
+}
+// "14 ธ.ค. 21:05" (today: "วันนี้ 21:05")
+function whenText(t) {
+  if (!t) return "";
+  const d = new Date(t), now = new Date();
+  const hm = d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? "วันนี้ " + hm : d.toLocaleDateString("th-TH", { day: "numeric", month: "short" }) + " " + hm;
+}
+// where the clip went (background postClip records product.posted[platform] = time)
+function postedText(posted = {}) {
+  const parts = [posted.fbreels && "📘 FB", posted.shopeeip && "📱 Shopee", posted.telegram && "📲 ส่งเข้ามือถือ"].filter(Boolean);
+  return parts.length ? " · โพสต์แล้ว: " + parts.join(", ") : "";
 }
 function renderProducts() {
   const list = visibleProducts();
@@ -112,7 +125,7 @@ function renderProducts() {
   $("bCount").textContent = $("bClipCount").textContent = picked.size;
   $("pAll").checked = list.length > 0 && list.every(p => picked.has(p.id));
   $("pList").innerHTML = list.map(p => `
-    <div class="card prod" data-id="${p.id}">
+    <div class="card prod${p.clip ? " made" : ""}" data-id="${p.id}">
       <input type="checkbox" class="pick" data-pick ${picked.has(p.id) ? "checked" : ""}>
       <img src="${esc(p.images?.[0] || "icon128.png")}" alt="">
       <div class="grow">
@@ -120,10 +133,11 @@ function renderProducts() {
         <div class="small muted">${p.price ? "฿" + esc(p.price) + " · " : ""}${p.commRate ? `<span class="comm">💰 ${p.commRate}%</span> · ` : ""}${p.sold ? `<span class="sold">ขายแล้ว ${fmtSold(p.sold)}</span> · ` : ""}<span class="tag">${esc(p.site)}</span>
           ${p.link ? '<span class="tag link">มีลิงก์</span>' : ""}
           ${Object.keys(p.captions || {}).length ? '<span class="tag">มีแคปชัน</span>' : ""}
-          ${p.clip ? '<span class="tag">มีคลิป</span>' : ""}</div>
+</div>
+        ${p.clip ? `<div class="made-note">🎬 ทำคลิปแล้ว · ${whenText(p.clip.at)}${postedText(p.posted)}</div>` : ""}
         <div class="acts">
           <button class="sm btn" data-act="write">✍️ เขียนแคปชัน</button>
-          <button class="sm" data-act="clip" title="ทำคลิปขาย">🎬 คลิป</button>
+          <button class="sm" data-act="clip" title="ทำคลิปขาย">${p.clip ? "🎬 ทำคลิปใหม่" : "🎬 คลิป"}</button>
           <button class="sm" data-act="open" title="เปิดหน้าสินค้า">↗️</button>
           <button class="sm" data-act="del" title="ลบ">🗑</button>
         </div>
