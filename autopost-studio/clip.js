@@ -284,7 +284,11 @@ async function checkPrice(force) {
   const r = await send({ cmd: "grabUrl", url: P.url });
   if (r?.error || !r?.product) return { error: r?.error || "อ่านหน้าสินค้าไม่ได้" };
   const g = r.product;
-  await patchProduct(P.id, { price: g.price || P.price, priceMax: g.priceMax || "", variants: g.variants || [], promo: g.promo || {},
+  // never trade a known price for one that looks wrong: empty, equal to a voucher ("ลด ฿5"), or < 30% of the old one
+  const codeAmt = (g.promo?.codes || []).map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, ""));
+  const looksWrong = !g.price || g.priceSuspect || codeAmt.includes(String(+g.price)) || (+P.price > 0 && +g.price < +P.price * 0.3);
+  const keepOld = looksWrong && +P.price > 0 && !codeAmt.includes(String(+P.price));
+  await patchProduct(P.id, { price: keepOld ? P.price : (g.price || P.price), priceMax: keepOld ? (+g.priceMax > +P.price ? g.priceMax : P.priceMax || "") : (g.priceMax || ""), variants: g.variants || [], promo: g.promo || {},
     imagePool: [...new Set([...(P.imagePool || []), ...(g.allImages || g.images || [])])].slice(0, 30), desc: P.desc || g.desc || "" });
   renderPriceInfo();
   fillSelect(); $("prod").value = P.id;

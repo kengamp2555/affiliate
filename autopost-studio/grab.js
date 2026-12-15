@@ -34,7 +34,11 @@ function grabProductInPage() {
   if (offers) price = String(offers.price || offers.lowPrice || "");
   if (!price) {
     const zone = (document.querySelector("h1")?.closest("section, main, div[class]")?.parentElement || document.body);
-    const m = text(zone).match(/[฿]\s?([\d,]+(?:\.\d+)?)/);
+    // first ฿ amount that is not a voucher / minimum spend / commission ("ลด ฿5", "ขั้นต่ำ ฿99")
+    const zt = text(zone);
+    // look at the text before the ฿ on the same line, or the previous line when it is just "ลด"/"ขั้นต่ำ"…
+    const lineBefore = (i) => { const ls = zt.slice(0, i).split("\n"); const cur = ls.pop(); const prev = (ls.pop() || "").trim(); return cur.trim() ? cur : /^(ลด|โค้ด|ส่วนลด|ขั้นต่ำ|ประหยัด|ค่าคอม.*)$/.test(prev) ? prev : ""; };
+    const m = [...zt.matchAll(/[฿]\s?([\d,]+(?:\.\d+)?)/g)].find(m => !/ลด|โค้ด|ส่วนลด|ขั้นต่ำ|ประหยัด|คอม|\boff\b|\bmin\b/i.test(lineBefore(m.index)));
     if (m) price = m[1].replace(/,/g, "");
   }
 
@@ -85,6 +89,15 @@ function grabProductInPage() {
     freeShip: /ส่งฟรี|free shipping/i.test(infoText),
     codes: [...new Set((infoText.split("\n").filter(l => !/ซื้อ\s*\d/.test(l)).join("\n").match(/(?:โค้ด|ส่วนลด|ลด)\s*(?:[฿]\s?[\d,]+|\d+\s?%)/g) || []).map(s => s.replace(/\s+/g, " ")))].slice(0, 6)
   };
+  // a price equal to a voucher amount is the voucher, not the price: use the next ฿ amount of the info box instead
+  const voucherAmt = new Set(promo.codes.map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, "")).filter(Boolean));
+  const priceSuspect = !!price && voucherAmt.has(String(+price)) && !offers;
+  if (priceSuspect) {
+    const alt = [...infoText.matchAll(/[฿]\s?([\d,]+(?:\.\d+)?)/g)].map(m => m[1].replace(/,/g, ""))
+      .find(v => !voucherAmt.has(String(+v)) && +v > 0);
+    price = alt || "";
+    if (priceMax && !(+priceMax > +price)) priceMax = "";
+  }
 
   // Description: JSON-LD → description heading on page → meta
   let desc = (ld?.description || "").trim();
@@ -128,7 +141,7 @@ function grabProductInPage() {
   const shop = (ld?.brand && (ld.brand.name || ld.brand)) || meta("og:site_name") || "";
 
   return {
-    site, title, price, priceMax, variants, promo, desc, shop: typeof shop === "string" ? shop : "",
+    site, title, price, priceMax, priceSuspect, variants, promo, desc, shop: typeof shop === "string" ? shop : "",
     url: location.href.split("#")[0], images: imgs.slice(0, 9), allImages: imgs.slice(0, 24),
     ok: !!title && !/^(shopee|lazada|tiktok)/i.test(title)
   };
