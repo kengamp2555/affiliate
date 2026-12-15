@@ -301,9 +301,11 @@ $("chkPrice").addEventListener("click", async () => {
 });
 
 async function aiScript() {
-  if (/^https?:/.test(P.url || "") && !Array.isArray(P.variants)) {
+  // price equal to a voucher amount ("ลด ฿5") = read wrong by an older version → read the page again
+  const voucherPrice = (P.promo?.codes || []).some(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, "") === String(+P.price));
+  if (/^https?:/.test(P.url || "") && (!Array.isArray(P.variants) || voucherPrice)) {
     msg("กำลังเช็กราคาและตัวเลือกจากหน้าสินค้า (กันพูดราคาผิด)…");
-    await checkPrice(false);
+    await checkPrice(true);
   }
   const r = await writeClipScript(P, { promo: promoOpts(), tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
   if (r.error) return r;

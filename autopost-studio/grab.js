@@ -48,10 +48,34 @@ function grabProductInPage() {
     return !b || b === document.body ? (h?.parentElement?.parentElement || document.body) : b;
   })();
   const infoText = text(infoBox);
-  const range = infoText.match(/[฿]\s?([\d,]+(?:\.\d+)?)\s*[-–~]\s*[฿]?\s?([\d,]+(?:\.\d+)?)/);
+  // The selling price = the BIGGEST "฿x" / "฿x - ฿y" on screen. Not the first ฿ in the text: that can be a
+  // shop voucher ("ลด ฿5"), a minimum spend, a crossed-out old price or a commission amount.
+  const shown = (() => {
+    const NOT_PRICE = /ลด|โค้ด|ส่วนลด|ขั้นต่ำ|ประหยัด|คอม|coin|เหรียญ|voucher|\boff\b|\bmin\b/i;
+    let bestEl = null, bestSize = 0;
+    for (const el of infoBox.querySelectorAll("*")) {
+      const t = text(el);
+      if (!/^[฿]\s?[\d,]+(?:\.\d+)?(?:\s*[-–~]\s*[฿]?\s?[\d,]+(?:\.\d+)?)?$/.test(t)) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      let ctx = el.parentElement, bad = false;
+      for (let i = 0; i < 2 && ctx && ctx !== infoBox; i++, ctx = ctx.parentElement) {
+        const ct = text(ctx);
+        if (ct.length < 40 && NOT_PRICE.test(ct.replace(t, ""))) { bad = true; break; }
+      }
+      for (let a = el; a && a !== infoBox; a = a.parentElement) if (/line-through/.test(getComputedStyle(a).textDecorationLine)) { bad = true; break; }
+      if (bad) continue;
+      const size = Math.max(...[el, ...el.querySelectorAll("*")].map(x => parseFloat(getComputedStyle(x).fontSize) || 0));
+      if (size > bestSize) { bestSize = size; bestEl = el; }
+    }
+    return bestEl ? text(bestEl) : "";
+  })();
+  const range = (shown || infoText).match(/[฿]\s?([\d,]+(?:\.\d+)?)\s*[-–~]\s*[฿]?\s?([\d,]+(?:\.\d+)?)/);
   if (range) {
     const lo = range[1].replace(/,/g, ""), hi = range[2].replace(/,/g, "");
     if (+hi > +lo) { price = lo; priceMax = hi; }
+  } else if (shown && !offers) {
+    price = shown.replace(/[^\d.]/g, "");
   }
   const NOT_OPTION = /^(เพิ่มไปยังรถเข็น|ซื้อสินค้า|ซื้อเลย|add to cart|buy now|chat|แชท|ติดตาม|follow|ดูร้านค้า|[-+−]|\d+|ดูแผน.*|.*รีวิว.*|favorite.*)$/i;
   const variants = [...new Set([...infoBox.querySelectorAll("button[aria-label], button.product-variation, [role=radio]")]
@@ -245,7 +269,8 @@ async function affSearchInPage(keyword, pages, getLinks) {
     const text = c.innerText || "";
     const lines = text.split("\n").map(s => s.trim()).filter(Boolean);
     const rate = /อัตราค่าคอม[^\d]*([\d.]+)\s*%/.exec(text) || /commission rate[^\d]*([\d.]+)\s*%/i.exec(text);
-    const price = /฿\s*([\d,]+(?:\.\d+)?)/.exec(text);
+    // first ฿ amount that is not a commission / discount figure ("ค่าคอม ฿5", "ลด ฿10")
+    const price = [...text.matchAll(/฿\s*([\d,]+(?:\.\d+)?)/g)].find(m => !/คอม|commission|ลด|off|ประหยัด/i.test(text.slice(Math.max(0, m.index - 20), m.index)));
     const sold = /ขายได้\s*([\d.,]+)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/i.exec(text) || /([\d.,]+)\s*(k|m)?\+?\s*sold/i.exec(text);
     const title = lines.filter(l => !/฿|อัตราค่าคอม|ขายได้|EXTRA\s*COMM|เอา\s*ลิงก์|^ลด$|^\d+%$|^mall$|ร้านแนะนำ|commission|sold|get link/i.test(l))
       .sort((a, b) => b.length - a.length)[0] || "";
