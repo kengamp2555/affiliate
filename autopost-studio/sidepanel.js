@@ -430,7 +430,7 @@ function renderCaptions() {
       <textarea>${esc(captions[k])}</textarea>
       <div class="row">
         <button class="sm btn" data-act="copy">📋 คัดลอก</button>
-        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : q.platform === "shopeeip" ? "📱 โพสต์ผ่าน iPhone เลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
+        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : q.platform === "shopeeip" ? "📱 โพสต์ผ่าน iPhone เลย" : q.platform === "both" ? "📘📱 โพสต์ทั้ง 2 ที่เลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
         <button class="sm" data-act="del" title="ลบแคปชันนี้">🗑</button>
       </div>
     </div>`).join("");
@@ -527,7 +527,7 @@ function renderQueue() {
             ${q.status === "done" ? "✅ โพสต์แล้ว" : q.status === "due" ? "🔴 ถึงเวลาแล้ว" : "🕒"} ${fmtTime(q.at)}${q.note ? `<div class="small muted">${esc(q.note)}</div>` : ""}</div></div></div>
       <div class="row">
         <button class="sm btn" data-act="copy">📋 คัดลอก</button>
-        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : q.platform === "shopeeip" ? "📱 โพสต์ผ่าน iPhone เลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
+        <button class="sm" data-act="open">${q.clipId ? (q.platform === "telegram" ? "📱 ส่งเลย" : q.platform === "shopeeip" ? "📱 โพสต์ผ่าน iPhone เลย" : q.platform === "both" ? "📘📱 โพสต์ทั้ง 2 ที่เลย" : "📘 แนบคลิปแล้วเปิดหน้าโพสต์") : "↗️ เปิดหน้าโพสต์"}</button>
         ${q.status !== "done" ? '<button class="sm" data-act="done">✅ โพสต์แล้ว</button>' : ""}
         <button class="sm" data-act="del">🗑</button>
       </div>
@@ -542,7 +542,14 @@ $("qList").addEventListener("click", async (e) => {
   if (a === "copy") return copy(q.caption, b);
   if (a === "open" && q.clipId) {
     b.disabled = true;
-    const r = await send({ cmd: "postClip", id: q.clipId, platform: q.platform });
+    let r;
+    if (q.platform === "both") {   // Shopee via iPhone first, then Facebook Reels
+      const sp = await send({ cmd: "postClip", id: q.clipId, platform: "shopeeip" });
+      const fb = await send({ cmd: "postClip", id: q.clipId, platform: "fbreels" });
+      const errs = [sp?.error && "Shopee: " + sp.error, fb?.error && "Facebook: " + fb.error].filter(Boolean);
+      r = errs.length ? { error: errs.join(" • ") } : {};
+      if (!errs.length) { q.status = "done"; q.note = "Shopee: ส่งงานให้ iPhone แล้ว • Facebook: เปิดหน้าโพสต์แล้ว"; }
+    } else r = await send({ cmd: "postClip", id: q.clipId, platform: q.platform });
     b.disabled = false;
     if (r?.error) { q.note = r.error; }
     else if (q.platform === "telegram") { q.status = "done"; q.note = "ส่งเข้ามือถือแล้ว"; }

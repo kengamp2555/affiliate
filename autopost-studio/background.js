@@ -65,14 +65,29 @@ async function queueTick() {
     if (q.status === "wait" && q.at <= now) {
       q.status = "due";
       changed = true;
-      if (q.clipId && q.platform === "shopeeip") {   // fully automatic through the iPhone, within limits
+      if (q.clipId && (q.platform === "shopeeip" || q.platform === "both")) {   // fully automatic through the iPhone, within limits
         const { settings = {}, spLog = [], spStatus } = await chrome.storage.local.get(["settings", "spLog", "spStatus"]);
         const busy = spStatus?.state === "running" && Date.now() - spStatus.at < 10 * 60e3;
         const later = busy || startedSp ? Date.now() + (3 + Math.random() * 4) * 60e3 : spNextSlot(settings, spLog);
         if (later) { q.status = "wait"; q.at = later; continue; }
         startedSp = true;
-        try { await postClip(q.clipId, "shopeeip"); q.status = "done"; q.note = "ส่งงานให้ iPhone แล้ว"; continue; }
-        catch (e) { q.note = "ไม่สำเร็จ: " + (e.message || e); }
+        if (q.platform === "both") {   // Shopee (iPhone) first, then Facebook Reels — same clip, same slot
+          const notes = [];
+          try { await postClip(q.clipId, "shopeeip"); notes.push("Shopee: ส่งงานให้ iPhone แล้ว"); }
+          catch (e) { notes.push("Shopee ไม่สำเร็จ: " + (e.message || e)); }
+          try { await postClip(q.clipId, "fbreels"); notes.push("Facebook: เปิดหน้าโพสต์แล้ว"); q.status = "done"; }
+          catch (e) { notes.push("Facebook ไม่สำเร็จ: " + (e.message || e)); }
+          q.note = notes.join(" • ");
+          if (q.status === "done") {   // Facebook went out: never leave it "due" (a click would post FB twice)
+            if (/ไม่สำเร็จ/.test(q.note)) chrome.notifications.create("info:" + q.id, { type: "basic", iconUrl: "icon128.png",
+              title: "📱 Shopee Video ไม่สำเร็จ (Facebook โพสต์แล้ว)", message: (q.title || "").slice(0, 80) + "\n" + q.note, priority: 2 });
+            continue;
+          }
+          q.status = "due"; q.platform = "fbreels";   // Facebook failed: the reminder below opens Facebook only
+        } else {
+          try { await postClip(q.clipId, "shopeeip"); q.status = "done"; q.note = "ส่งงานให้ iPhone แล้ว"; continue; }
+          catch (e) { q.note = "ไม่สำเร็จ: " + (e.message || e); }
+        }
       }
       if (q.clipId && q.platform === "telegram") {   // fully automatic: send the clip to the phone
         try { await postClip(q.clipId, "telegram"); q.status = "done"; q.note = "ส่งเข้ามือถือแล้ว"; continue; }
@@ -102,7 +117,7 @@ chrome.notifications.onClicked.addListener(async (id) => {
   if (id.startsWith("q:")) {
     const { queue = [] } = await chrome.storage.local.get("queue");
     const q = queue.find(x => x.id === id.slice(2));
-    if (q?.clipId) return postClip(q.clipId, q.platform).catch(e => chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "โพสต์คลิปไม่สำเร็จ", message: String(e.message || e) }));
+    if (q?.clipId) return postClip(q.clipId, q.platform === "both" ? "fbreels" : q.platform).catch(e => chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "โพสต์คลิปไม่สำเร็จ", message: String(e.message || e) }));
     const url = q && PLATFORMS[q.platform]?.upload;
     if (url) chrome.tabs.create({ url });
   }

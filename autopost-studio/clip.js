@@ -868,7 +868,17 @@ async function afterClip(n) {
     send({ cmd: "queueChanged" });
     notes.push("📱 เข้าคิว Shopee Video " + new Date(at).toLocaleString("th-TH", { hour12: false, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }));
   }
-  if (($("afFb").checked || $("afSp").checked) && !P.link) notes.push("⚠️ ยังไม่มีลิงก์ Affiliate");
+  if ($("afBoth").checked) {
+    const start = Math.max(Date.now(), new Date($("afStart").value).getTime() || Date.now());
+    const at = start + n * Math.max(0, +$("afGap").value || 0) * 60000;
+    const { queue = [] } = await chrome.storage.local.get("queue");
+    queue.push({ id: lastClipId + "b", productId: P.id, title: P.title, image: P.images?.[0] || "", platform: "both",
+      caption: clipPostText({ caption: S.caption, link: P.link }), clipId: lastClipId, at, status: "wait" });
+    await chrome.storage.local.set({ queue });
+    send({ cmd: "queueChanged" });
+    notes.push("📘📱 เข้าคิว Facebook + Shopee " + new Date(at).toLocaleString("th-TH", { hour12: false, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }));
+  }
+  if (($("afFb").checked || $("afSp").checked || $("afBoth").checked) && !P.link) notes.push("⚠️ ยังไม่มีลิงก์ Affiliate");
   return notes;
 }
 (async () => {
@@ -879,16 +889,20 @@ async function afterClip(n) {
   $("fbProd").checked = settings.fbAddProduct !== false;
   $("fbAuto").checked = !!settings.fbAutoPost;
   $("afSp").checked = !!settings.clipAfterSp;
+  $("afBoth").checked = !!settings.clipAfterBoth && !settings.clipAfterFb && !settings.clipAfterSp;
   $("spAuto").checked = !!settings.spAutoPost;
   $("spMax").value = settings.spMaxDay || 5;
   $("spHours").value = settings.spHours || "8-22";
   const d = new Date(Date.now() + 10 * 60000);
   $("afStart").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 })();
-for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto", "afSp", "spAuto", "spMax", "spHours"]) $(id).addEventListener("change", async () => {
+// "both" and the single FB / Shopee queue options would queue the clip twice: ticking one side unticks the other
+$("afBoth").addEventListener("change", () => { if ($("afBoth").checked) $("afFb").checked = $("afSp").checked = false; });
+for (const id of ["afFb", "afSp"]) $(id).addEventListener("change", () => { if ($(id).checked) $("afBoth").checked = false; });
+for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto", "afSp", "afBoth", "spAuto", "spMax", "spHours"]) $(id).addEventListener("change", async () => {
   const { settings = {} } = await chrome.storage.local.get("settings");
   await chrome.storage.local.set({ settings: { ...settings, clipAfterTg: $("afTg").checked, clipAfterFb: $("afFb").checked, clipFbGap: +$("afGap").value,
-    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked, clipAfterSp: $("afSp").checked, spAutoPost: $("spAuto").checked,
+    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked, clipAfterSp: $("afSp").checked, clipAfterBoth: $("afBoth").checked, spAutoPost: $("spAuto").checked,
     spMaxDay: Math.max(1, +$("spMax").value || 5), spHours: $("spHours").value.trim() || "8-22" } });
 });
 

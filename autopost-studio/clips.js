@@ -3,7 +3,8 @@
 const CLIP_TARGETS = {
   fbreels:  { name: "Facebook Reels", icon: "📘" },
   telegram: { name: "มือถือ (Telegram → Shopee Video)", icon: "📱" },
-  shopeeip: { name: "Shopee Video (iPhone ต่อ Mac)", icon: "📱" }
+  shopeeip: { name: "Shopee Video (iPhone ต่อ Mac)", icon: "📱" },
+  both:     { name: "Facebook Reels + Shopee Video", icon: "📘📱" }   // queue only: shopeeip then fbreels
 };
 
 function clipDB() {
