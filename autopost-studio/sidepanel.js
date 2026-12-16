@@ -122,7 +122,7 @@ function renderProducts() {
   const list = visibleProducts();
   for (const id of picked) if (!products.some(p => p.id === id)) picked.delete(id);
   $("pCount").textContent = products.length;
-  $("bCount").textContent = $("bClipCount").textContent = picked.size;
+  showPickCount();
   $("pAll").checked = list.length > 0 && list.every(p => picked.has(p.id));
   $("pList").innerHTML = list.map(p => `
     <div class="card prod${p.clip ? " made" : ""}" data-id="${p.id}">
@@ -144,6 +144,22 @@ function renderProducts() {
       </div>
     </div>`).join("") || '<div class="muted center">ยังไม่มีสินค้า — เปิดหน้าสินค้าแล้วกด ➕ หรือใช้ 🔥 คัดสินค้าขายดี</div>';
 }
+function showPickCount() {
+  $("bCount").textContent = $("bClipCount").textContent = $("pDelCount").textContent = $("pPickN").textContent = picked.size;
+  $("pPickBar").hidden = !picked.size;
+}
+// 🗑 delete every ticked product at once
+$("pDelPicked").addEventListener("click", async () => {
+  const ids = new Set([...picked].filter(id => products.some(p => p.id === id)));
+  if (!ids.size) return;
+  const names = products.filter(p => ids.has(p.id)).slice(0, 5).map(p => "• " + p.title.slice(0, 50)).join("\n");
+  if (!confirm(`ลบสินค้าที่ติ๊กไว้ ${ids.size} ชิ้น?\n\n${names}${ids.size > 5 ? `\n…และอีก ${ids.size - 5} ชิ้น` : ""}`)) return;
+  products = products.filter(p => !ids.has(p.id));
+  if (current && ids.has(current.id)) current = null;
+  ids.forEach(id => picked.delete(id));
+  await saveProducts();
+  renderProducts();
+});
 $("pSort").addEventListener("change", renderProducts);
 $("pAll").addEventListener("change", () => {
   visibleProducts().forEach(p => $("pAll").checked ? picked.add(p.id) : picked.delete(p.id));
@@ -153,7 +169,7 @@ $("pList").addEventListener("change", (e) => {
   if (!e.target.matches("[data-pick]")) return;
   const id = e.target.closest("[data-id]").dataset.id;
   e.target.checked ? picked.add(id) : picked.delete(id);
-  $("bCount").textContent = $("bClipCount").textContent = picked.size;
+  showPickCount();
 });
 
 // ---------- 🔥 Hot products scan ----------

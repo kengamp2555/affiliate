@@ -65,3 +65,5 @@ details.card[open] > summary::before { content: "▾ "; }
 /* products that already have a clip */
 .prod.made { border-left: 4px solid #16a34a; }
 .made-note { margin: 4px 0 2px; font-size: 12px; font-weight: 600; color: #166534; background: #dcfce7; border-radius: 6px; padding: 2px 8px; display: inline-block; }
+button.danger { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; white-space: nowrap; }
+#pPickBar[hidden] { display: none; }
