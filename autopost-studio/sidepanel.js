@@ -81,9 +81,14 @@ $("grab").addEventListener("click", async () => {
   $("grab").disabled = false;
   if (r.error) return msg($("grabMsg"), r.error, "err");
   const p = r.product;
-  const dup = products.find(x => x.url.split("?")[0] === p.url.split("?")[0]);
+  // same url, or the same product saved earlier with a wrong / missing page url (affiliate search) → update it
+  const nt = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const dup = products.find(x => x.url.split("?")[0] === p.url.split("?")[0])
+    || products.find(x => nt(x.title) === nt(p.title))
+    || products.find(x => (x.urlBad || !/^https?:/.test(x.url)) && sameProduct(x.title, p.title) && titleWords(x.title).some(w => /\d/.test(w) && /[a-z]/.test(w) && p.title.toLowerCase().includes(w)));
   if (dup) {
-    Object.assign(dup, { title: p.title, price: p.price || dup.price, priceMax: p.priceMax || "", variants: p.variants || [], promo: p.promo || dup.promo,
+    if (dup.urlBad) { dup.imagePool = []; delete dup.clipImages; }   // photos fetched from the wrong page
+    Object.assign(dup, { url: p.url, urlBad: "", priceProbed: 0, title: p.title, price: p.price || dup.price, priceMax: p.priceMax || "", variants: p.variants || [], promo: p.promo || dup.promo,
       desc: p.desc || dup.desc, images: p.images.length ? p.images : dup.images });
     msg($("grabMsg"), "อัปเดตสินค้าเดิมแล้ว: " + p.title, "ok");
   } else {

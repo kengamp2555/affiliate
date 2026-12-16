@@ -78,6 +78,20 @@ const geminiJSONText = (j) => {
 // Returns {hook, scenes:[{text, say}], cta, caption}
 // What can honestly be said about the price. The grabbed price is the CHEAPEST option (often "tool only"),
 // so with several options (or when the options are unknown) it is a "from" price.
+// Is the page we opened the same product as the stored one? Model codes (B1791, 980F, H633-01) must agree when
+// both titles have them; otherwise enough shared words. Used before trusting a background page read.
+function titleWords(t) {
+  return String(t || "").toLowerCase().replace(/[\[\](){}|,.:;!?"'“”‘’+*/\\#]/g, " ").split(/\s+/).filter(w => w.length >= 2);
+}
+function sameProduct(a, b) {
+  const A = titleWords(a), B = titleWords(b);
+  if (!A.length || !B.length) return true;                    // nothing to compare: do not block
+  const code = (w) => /\d/.test(w) && /[a-z]/.test(w) && w.length >= 3;  // b1791, 980f, h633-01 (not plain "980")
+  const ca = new Set(A.filter(code)), cb = new Set(B.filter(code));
+  if (ca.size && cb.size && ![...ca].some(c => cb.has(c))) return false;
+  const sb = new Set(B), shared = A.filter(w => sb.has(w)).length;
+  return shared / Math.min(A.length, B.length) >= 0.4;
+}
 const BARE_RE = /เครื่องเปล่า|เฉพาะเครื่อง|เฉพาะตัวเครื่อง|ตัวเปล่า|ไม่รวมแบต|ไม่รวมแท่น|ไม่รวมที่ชาร์จ|body only|bare tool|tool only/i;
 const fmtBaht = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
 function priceFacts(p) {

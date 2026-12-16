@@ -193,10 +193,31 @@ $("addFiles").addEventListener("change", async (e) => {
   e.target.value = "";
   renderImgs();
 });
+// Open the product page in a background tab and make sure it IS this product (a wrong stored url opened another
+// product: wrong price, options and photos). Falls back to the affiliate link; fixes P.url when the link is right.
+async function readProductPage() {
+  const wrong = [];
+  for (const url of [P.urlBad ? "" : P.url, P.link].filter(u => /^https?:/.test(u || ""))) {
+    const r = await send({ cmd: "grabUrl", url });
+    if (r?.error || !r?.product) { if (url === P.url) continue; return r || { error: "อ่านหน้าสินค้าไม่ได้" }; }
+    if (sameProduct(P.title, r.product.title)) {
+      if (url !== P.url || P.urlBad) {
+        // the stored url was another product: its price and photos came from that page too — start clean
+        await patchProduct(P.id, { url: r.product.url || url, urlBad: "", imagePool: [], clipImages: undefined });
+        r.product.fixedUrl = true;
+      }
+      return r;
+    }
+    wrong.push(`${url === P.link ? "ลิงก์ Affiliate" : "ลิงก์หน้าสินค้า"} เปิดได้ "${r.product.title.slice(0, 60)}"`);
+    if (url === P.url) await patchProduct(P.id, { urlBad: r.product.title.slice(0, 80) });
+  }
+  if (wrong.length) return { error: `⚠️ หน้าที่เปิดได้ไม่ใช่สินค้านี้ — ${wrong.join(" และ ")} — ไม่ได้ใช้ราคา/รูปจากหน้านั้น. แก้: เปิดหน้าสินค้าที่ถูกใน Shopee แล้วกด ➕ ในแผง (ระบบจะแก้ลิงก์ให้)${wrong.some(w => w.startsWith("ลิงก์ Affiliate")) ? " และกด 🔗 สร้างลิงก์ใหม่" : ""}`, wrongPage: true };
+  return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง" };
+}
 // Open the product page, collect its photos, then auto-pick (or let the user tick)
 async function grabMore() {
-  if (!/^https?:/.test(P.url || "")) return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง" };
-  const r = await send({ cmd: "grabUrl", url: P.url });
+  if (!/^https?:/.test(P.url || "") && !/^https?:/.test(P.link || "")) return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง" };
+  const r = await readProductPage();
   const got = r?.product?.allImages || r?.product?.images || [];
   if (r?.error || !got.length) return { error: r?.error || "ไม่เจอรูปในหน้าสินค้า" };
   const mp = mergePrice(r.product);
@@ -279,7 +300,7 @@ function renderPriceInfo() {
   if (!f.variants) parts.push(/^https?:/.test(P.url || "") ? "ยังไม่ได้เช็กตัวเลือก — คลิปจะพูดว่า \"เริ่มต้น\"" : "ไม่รู้ตัวเลือก — คลิปจะพูดว่า \"เริ่มต้น\"");
   if (P.promo?.freeShip) parts.push("🚚 ส่งฟรี");
   if (P.promo?.codes?.length) parts.push("🎟️ " + P.promo.codes.join(", "));
-  if (priceWarn?.id === P.id) parts.push("⚠️ " + priceWarn.text);
+  if (priceWarn?.id === P.id) parts.push("⚠️ " + priceWarn.text.replace(/^⚠️\s*/, ""));
   $("priceInfo").textContent = parts.join(" • ");
 }
 // Merge a price read in a background tab into the product. A background read can be wrong (a preselected
@@ -290,6 +311,7 @@ function mergePrice(g) {
   const old = +P.price || 0, lo = +g.price || 0, hi = +g.priceMax || 0;
   const oldOk = old > 0 && !codeAmt.includes(String(old));
   const newOk = lo > 0 && !g.priceSuspect && !codeAmt.includes(String(lo));
+  if ((!oldOk || g.fixedUrl) && newOk) return { price: String(lo), priceMax: hi > lo ? String(hi) : "" };
   if (!oldOk) return newOk ? { price: String(lo), priceMax: hi > lo ? String(hi) : "" } : { price: P.price || "", priceMax: P.priceMax || "" };
   if (newOk && Math.abs(lo - old) <= old * 0.4) return { price: String(lo), priceMax: hi > lo ? String(hi) : "" };
   const max = g.priceProbed && Math.max(hi, lo) > old ? String(Math.max(hi, lo)) : (P.priceMax || "");
@@ -297,9 +319,12 @@ function mergePrice(g) {
 }
 // read price range / options / promo from the product page (background tab), once per product
 async function checkPrice(force) {
-  if (!P || !/^https?:/.test(P.url || "") || (!force && Array.isArray(P.variants))) return {};
-  const r = await send({ cmd: "grabUrl", url: P.url });
-  if (r?.error || !r?.product) return { error: r?.error || "อ่านหน้าสินค้าไม่ได้" };
+  if (!P || !/^https?:/.test(P.url || P.link || "") || (!force && Array.isArray(P.variants))) return {};
+  const r = await readProductPage();
+  if (r?.error || !r?.product) {
+    if (r?.wrongPage) { priceWarn = { id: P.id, text: r.error }; renderPriceInfo(); }
+    return { error: r?.error || "อ่านหน้าสินค้าไม่ได้" };
+  }
   const g = r.product;
   const { price, priceMax, note } = mergePrice(g);
   priceWarn = note ? { id: P.id, text: note } : null;
