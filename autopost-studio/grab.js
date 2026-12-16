@@ -78,16 +78,17 @@ function grabProductInPage() {
   if (range) {
     const lo = range[1].replace(/,/g, ""), hi = range[2].replace(/,/g, "");
     if (+hi > +lo) { price = lo; priceMax = hi; }
-  } else if (shown && !offers) {
+  } else if (shown && (!offers || !(+offers.highPrice > +offers.lowPrice))) {
+    // on-screen price wins over a single JSON-LD price (that one can be the regular / another option's price)
     price = shown.replace(/[^\d.]/g, "");
   }
-  const NOT_OPTION = /^(เพิ่มไปยังรถเข็น|ซื้อสินค้า|ซื้อเลย|add to cart|buy now|chat|แชท|ติดตาม|follow|ดูร้านค้า|[-+−]|\d+|ดูแผน.*|.*รีวิว.*|favorite.*)$/i;
+  const NOT_OPTION = /^(เพิ่มไปยังรถเข็น|ซื้อสินค้า|ซื้อเลย|add to cart|buy now|chat|แชท|ติดตาม|follow|ดูร้านค้า|[-+−]|\d+|ดูแผน.*|.*รีวิว.*|favorite.*|increase|decrease|เพิ่มจำนวน|ลดจำนวน)$/i;
   const variants = [...new Set([...infoBox.querySelectorAll("button[aria-label], button.product-variation, [role=radio]")]
     .map(el => (el.getAttribute("aria-label") || text(el)).replace(/\s+/g, " ").trim())
     .filter(t => t && t.length <= 60 && !NOT_OPTION.test(t) && !/[฿]/.test(t)))].slice(0, 20);
   const promo = {
     freeShip: /ส่งฟรี|free shipping/i.test(infoText),
-    codes: [...new Set((infoText.split("\n").filter(l => !/ซื้อ\s*\d/.test(l)).join("\n").match(/(?:โค้ด|ส่วนลด|ลด)\s*(?:[฿]\s?[\d,]+|\d+\s?%)/g) || []).map(s => s.replace(/\s+/g, " ")))].slice(0, 6)
+    codes: [...new Set((infoText.split("\n").filter(l => !/ซื้อ\s*\d|ล่าช้า|late/i.test(l)).join("\n").match(/(?:โค้ด|ส่วนลด|ลด)\s*(?:[฿]\s?[\d,]+|\d+\s?%)/g) || []).map(s => s.replace(/\s+/g, " ")))].slice(0, 6)
   };
   // a price equal to a voucher amount is the voucher, not the price: use the next ฿ amount of the info box instead
   const voucherAmt = new Set(promo.codes.map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, "")).filter(Boolean));
@@ -452,4 +453,52 @@ async function affSearchInPage(keyword, pages, getLinks) {
     window.scrollTo(0, 0);
   }
   return { items: [...items.values()], pagesRead: read, stopped: stopped(), debug };
+}
+
+// Background price check only (grabUrl): the price on screen is the price of the SELECTED option, so click every
+// option button and keep the cheapest / dearest price seen. Self-contained (injected with chrome.scripting).
+async function probeVariantPricesInPage() {
+  const text = (el) => (el?.innerText || el?.textContent || "").trim();
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  let box = document.querySelector("h1");
+  while (box && box.parentElement && box !== document.body && !(/จำนวน|Quantity/i.test(text(box)) && /[฿]/.test(text(box)))) box = box.parentElement;
+  if (!box || box === document.body) return { n: 0 };
+  const NOT_PRICE = /ลด|โค้ด|ส่วนลด|ขั้นต่ำ|ประหยัด|คอม|coin|เหรียญ|voucher|\boff\b|\bmin\b/i;
+  const PRICE = /^[฿]\s?[\d,]+(?:\.\d+)?(?:\s*[-–~]\s*[฿]?\s?[\d,]+(?:\.\d+)?)?$/;
+  const shownPrices = () => {
+    let bestEl = null, bestSize = 0;
+    for (const el of box.querySelectorAll("*")) {
+      const t = text(el);
+      if (!PRICE.test(t)) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      let ctx = el.parentElement, bad = false;
+      for (let i = 0; i < 2 && ctx && ctx !== box; i++, ctx = ctx.parentElement) {
+        const ct = text(ctx);
+        if (ct.length < 40 && NOT_PRICE.test(ct.replace(t, ""))) { bad = true; break; }
+      }
+      for (let a = el; a && a !== box; a = a.parentElement) if (/line-through/.test(getComputedStyle(a).textDecorationLine)) { bad = true; break; }
+      if (bad) continue;
+      const size = Math.max(...[el, ...el.querySelectorAll("*")].map(x => parseFloat(getComputedStyle(x).fontSize) || 0));
+      if (size > bestSize) { bestSize = size; bestEl = el; }
+    }
+    return bestEl ? [...text(bestEl).matchAll(/[\d,]+(?:\.\d+)?/g)].map(m => +m[0].replace(/,/g, "")).filter(v => v > 0) : [];
+  };
+  const NOT_OPTION = /^(เพิ่มไปยังรถเข็น|ซื้อสินค้า|ซื้อเลย|add to cart|buy now|chat|แชท|ติดตาม|follow|ดูร้านค้า|[-+−]|\d+|ดูแผน.*|.*รีวิว.*|favorite.*)$/i;
+  const DANGER = /รถเข็น|ซื้อ|cart|buy|แชท|chat|ติดตาม|follow|แชร์|share|favorite|ถูกใจ|รายงาน|report|increase|decrease|เพิ่ม|ลด/i;
+  const btns = [...box.querySelectorAll("button[aria-label], button.product-variation, [role=radio]")].filter(el => {
+    const t = (el.getAttribute("aria-label") || text(el)).replace(/\s+/g, " ").trim();
+    return t && t.length <= 60 && !NOT_OPTION.test(t) && !DANGER.test(t) && !/[฿]/.test(t)
+      && !el.disabled && el.getAttribute("aria-disabled") !== "true" && el.getBoundingClientRect().width > 0;
+  }).slice(0, 24);
+  const seen = [...shownPrices()];
+  const here = location.href;
+  for (const b of btns) {
+    if (location.href !== here) break;
+    b.click();
+    await sleep(350);
+    seen.push(...shownPrices());
+  }
+  if (!seen.length) return { n: btns.length };
+  return { n: btns.length, lo: Math.min(...seen), hi: Math.max(...seen) };
 }

@@ -281,6 +281,15 @@ async function grabUrl(url) {
       if (p?.ok && (!best || p.images.length > best.images.length)) best = p;
       if (best?.images.length >= 5) break;
     }
+    if (best?.variants?.length > 1) {
+      // the shown price belongs to the selected option: click every option and keep the cheapest / dearest
+      const [pr] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: probeVariantPricesInPage }).catch(() => [{}]);
+      const v = pr?.result;
+      const codes = new Set((best.promo?.codes || []).map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, "")).filter(Boolean));
+      if (v?.lo > 0 && !codes.has(String(v.lo))) {
+        best.price = String(v.lo); best.priceMax = v.hi > v.lo ? String(v.hi) : ""; best.priceProbed = v.n; best.priceSuspect = false;
+      }
+    }
     return best ? { product: best } : { error: "อ่านหน้าสินค้าไม่ได้ (Shopee อาจให้ล็อกอินหรือยืนยันตัวตน) ลองเปิดหน้าสินค้าเองแล้วกด ➕ ในแผง" };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});

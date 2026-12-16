@@ -288,7 +288,12 @@ async function checkPrice(force) {
   const codeAmt = (g.promo?.codes || []).map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, ""));
   const looksWrong = !g.price || g.priceSuspect || codeAmt.includes(String(+g.price)) || (+P.price > 0 && +g.price < +P.price * 0.3);
   const keepOld = looksWrong && +P.price > 0 && !codeAmt.includes(String(+P.price));
-  await patchProduct(P.id, { price: keepOld ? P.price : (g.price || P.price), priceMax: keepOld ? (+g.priceMax > +P.price ? g.priceMax : P.priceMax || "") : (g.priceMax || ""), variants: g.variants || [], promo: g.promo || {},
+  let price = keepOld ? P.price : (g.price || P.price), priceMax = keepOld ? (+g.priceMax > +P.price ? g.priceMax : P.priceMax || "") : (g.priceMax || "");
+  // options not clicked through: the page showed ONE option's price, so never move "เริ่มต้น" above the price we had
+  if (!g.priceProbed && (g.variants || []).length > 1 && +P.price > 0 && +price > +P.price && !codeAmt.includes(String(+P.price))) {
+    priceMax = String(Math.max(+price, +priceMax || 0)); price = P.price;
+  }
+  await patchProduct(P.id, { price, priceMax, variants: g.variants || [], promo: g.promo || {},
     imagePool: [...new Set([...(P.imagePool || []), ...(g.allImages || g.images || [])])].slice(0, 30), desc: P.desc || g.desc || "" });
   renderPriceInfo();
   fillSelect(); $("prod").value = P.id;
