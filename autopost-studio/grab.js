@@ -438,6 +438,7 @@ async function affSearchInPage(keyword, pages, getLinks, onlyChecked) {
   for (let t = 0; t < 10000 && !cards().length && !stopped(); t += 300) await sleep(300);
   if (stopped()) return { items: [], pagesRead: 0, stopped: true, debug };
   if (!cards().length) return { error: "ไม่เจอการ์ดสินค้าในหน้านี้ (ลองคำค้นอื่น)" };
+  if (pages === 0) return { items: [], searched: true, count: cards().length };   // search only: the owner ticks cards himself
 
   // ✅ only the cards the owner ticked on the portal page itself (the card's own checkbox), current page only
   const isTicked = (c) => !!c.querySelector('input[type=checkbox]:checked, .ant-checkbox-checked, .ant-checkbox-wrapper-checked, [role=checkbox][aria-checked=true]');

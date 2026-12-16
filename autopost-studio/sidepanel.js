@@ -257,14 +257,14 @@ $("hDebug").addEventListener("click", (e) => copy(lastDebug, e.target));
 async function affPortalSearch() {
   const kw = $("oKey").value.trim();
   if (!kw) return msg($("hMsg"), "พิมพ์ชื่อสินค้าก่อน", "err");
-  const pages = +$("oPages").value, links = $("oLinks").checked;
-  $("oSearch").disabled = true; $("oStop").hidden = false; $("oStop").disabled = false;
-  msg($("hMsg"), `กำลังค้น "${kw}" ในหน้า Shopee Affiliate (${pages} หน้า${links ? " + เอาลิงก์" : ""})… อย่าปิดแท็บนั้นระหว่างทำงาน`);
-  busy(true);
-  const r = await send({ cmd: "affSearch", keyword: kw, pages, getLinks: links });
-  busy(false);
-  $("oSearch").disabled = false; $("oStop").hidden = true;
+  // search only: open "ข้อเสนอ ผลิตภัณฑ์" with the keyword; the owner ticks the products there, then presses ✅
+  $("oSearch").disabled = true;
+  msg($("hMsg"), `กำลังเปิดหน้า Shopee Affiliate แล้วค้น "${kw}"…`);
+  const r = await send({ cmd: "affSearch", keyword: kw, pages: 0, getLinks: false });
+  $("oSearch").disabled = false;
   if (r.error) return msg($("hMsg"), r.error, "err");
+  if (r.searched) return msg($("hMsg"), `ค้น "${kw}" ให้แล้ว${r.count ? ` (เห็น ${r.count} สินค้าในหน้า)` : ""} → ติ๊ก ☑️ ตัวที่ต้องการในหน้านั้น แล้วกลับมากด ✅ 3. เอาที่ติ๊กเข้าคลัง`, "ok");
+  const pages = 1;
   if (r.stopped && !r.items.length) return msg($("hMsg"), `⏹ หยุดค้น "${kw}" แล้ว — แก้คำค้นแล้วกดค้นหาใหม่ได้เลย`, "ok");
   hotItems = [];
   mergeHot(r.items);
@@ -671,7 +671,7 @@ $("copyInstall").addEventListener("click", (e) => copy("https://kengamp2555.gith
 
 // ---------- Start ----------
 // remember the last choices: search pages, "เอา ลิงก์", filters, sorting, tone, batch options, queue spacing
-rememberUI("panel", ["oPages", "oLinks", "oSort", "hScroll", "hMinSold", "hMinComm", "hMinP", "hMaxP", "hSort", "pSort", "wTone", "wImg", "bAff", "bSkip", "sGap", "sJit"]);
+rememberUI("panel", ["oSort", "hScroll", "hMinSold", "hMinComm", "hMinP", "hMaxP", "hSort", "pSort", "wTone", "wImg", "bAff", "bSkip", "sGap", "sJit"]);
 load().then(() => {
   renderProducts();
   renderSettings();

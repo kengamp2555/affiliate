@@ -39,14 +39,11 @@
       <b>💰 ค้นสินค้าใน Shopee Affiliate</b>
       <input id="oKey" placeholder="พิมพ์ชื่อสินค้า เช่น แก้วเก็บความเย็น (Enter)">
       <div class="row">
-        <div class="grow"><label>อ่านกี่หน้า</label>
-          <select id="oPages"><option value="1">1 หน้า</option><option value="2">2 หน้า</option><option value="3" selected>3 หน้า</option><option value="5">5 หน้า</option><option value="10">10 หน้า</option></select></div>
-        <button id="oSearch" class="btn">🔎 ค้นหา</button>
+        <button id="oSearch" class="btn grow">🔎 1. ค้นหาในหน้า Affiliate</button>
         <button id="oStop" hidden>⏹ หยุด</button>
       </div>
-      <label class="check"><input type="checkbox" id="oLinks"> กด "เอา ลิงก์" ให้ทุกชิ้นด้วย (ช้ากว่า)</label>
-      <button id="oPicked" class="btn sm" style="width:100%" title="ติ๊ก ☑️ การ์ดสินค้าในหน้า ข้อเสนอ ผลิตภัณฑ์ เองก่อน แล้วกดปุ่มนี้">✅ เอาเฉพาะที่ติ๊กในหน้า Affiliate เข้าคลัง (พร้อมลิงก์)</button>
-      <div class="muted small">ระบบจะเปิดหน้า affiliate.shopee.co.th → ข้อเสนอ ผลิตภัณฑ์ กรอกคำค้นแล้วกดค้นหาให้ อ่านค่าคอม/ราคา/ยอดขาย แล้วกดไปหน้าถัดไปเอง</div>
+      <div class="muted small">2. ติ๊ก ☑️ สินค้าที่ต้องการในหน้า "ข้อเสนอ ผลิตภัณฑ์" (เลื่อน/เปลี่ยนหน้า/เรียงตามค่าคอมได้ตามสะดวก)</div>
+      <button id="oPicked" class="btn" style="width:100%" title="ติ๊ก ☑️ การ์ดสินค้าในหน้า ข้อเสนอ ผลิตภัณฑ์ เองก่อน แล้วกดปุ่มนี้">✅ 3. เอาที่ติ๊กเข้าคลัง (พร้อมลิงก์)</button>
       <div id="oApi" hidden>
         <div class="row">
           <select id="oSort" class="grow">

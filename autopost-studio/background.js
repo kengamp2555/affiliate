@@ -335,10 +335,10 @@ const OFFER_URL = "https://affiliate.shopee.co.th/offer/product_offer";
 async function runAffSearch(tabId, keyword, pages, getLinks, onlyChecked) {
   try {
     const [res] = await chrome.scripting.executeScript({
-      target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages || 1, !!getLinks, !!onlyChecked]
+      target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages ?? 1, !!getLinks, !!onlyChecked]
     });
     const r = res?.result || { error: "ไม่ได้ผลลัพธ์" };
-    if (r.items && !r.items.length && !r.stopped) return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
+    if (r.items && !r.items.length && !r.stopped && !r.searched) return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
     return r;
   } catch (e) {
     return { error: "อ่านหน้า Shopee Affiliate ไม่ได้: " + (e.message || e) };
