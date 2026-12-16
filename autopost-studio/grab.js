@@ -45,11 +45,22 @@ function grabProductInPage() {
   // Price range + variations + promo tags (the shown price is usually the CHEAPEST option, e.g. "tool only")
   let priceMax = "";
   if (offers?.highPrice && +offers.highPrice > +(offers.lowPrice || price)) { price = String(offers.lowPrice || price); priceMax = String(offers.highPrice); }
-  const infoBox = (() => {           // the box that holds the title, price and option buttons
+  // The box that holds the title, price, option buttons and quantity. Climbing too far (page not fully rendered,
+  // "จำนวน" not there yet) reaches boxes with OTHER products' prices and buttons: cap its size, else say so.
+  let infoOk = true;
+  // big "฿x" elements (≥ 20px): the info box has ONE; more = we climbed into other products' cards
+  const bigPrices = (box) => [...box.querySelectorAll("*")].filter(el => /^[฿]\s?[\d,]+(?:\.\d+)?(?:\s*[-–~]\s*[฿]?\s?[\d,]+(?:\.\d+)?)?$/.test(text(el))
+    && ![...el.children].some(c => /[฿]/.test(text(c)))
+    && parseFloat(getComputedStyle(el).fontSize) >= 20).length;
+  const infoBox = (() => {
     let b = document.querySelector("h1");
     const h = b;
-    while (b && b.parentElement && b !== document.body && !(/จำนวน|Quantity/i.test(text(b)) && /[฿]/.test(text(b)))) b = b.parentElement;
-    return !b || b === document.body ? (h?.parentElement?.parentElement || document.body) : b;
+    while (b && b.parentElement && b !== document.body && text(b).length < 4000 && !(/จำนวน|Quantity/i.test(text(b)) && /[฿]/.test(text(b)))) {
+      if (bigPrices(b.parentElement) > 1) break;          // the parent already holds other products' prices
+      b = b.parentElement;
+    }
+    if (!b || b === document.body || text(b).length >= 4000 || !/จำนวน|Quantity/i.test(text(b))) { infoOk = false; return b && b !== document.body && /[฿]/.test(text(b)) ? b : (h?.parentElement?.parentElement || document.body); }
+    return b;
   })();
   const infoText = text(infoBox);
   // The selling price = the BIGGEST "฿x" / "฿x - ฿y" on screen. Not the first ฿ in the text: that can be a
@@ -141,7 +152,7 @@ function grabProductInPage() {
   const shop = (ld?.brand && (ld.brand.name || ld.brand)) || meta("og:site_name") || "";
 
   return {
-    site, title, price, priceMax, priceSuspect, variants, promo, desc,
+    site, title, price, priceMax, priceSuspect, variants: infoOk ? variants : undefined, infoOk, promo, desc,
     priceDebug: { ld: offers ? [offers.price, offers.lowPrice, offers.highPrice].filter(Boolean).join("/") : "", shown, at: location.pathname.slice(0, 60) }, shop: typeof shop === "string" ? shop : "",
     url: location.href.split("#")[0], images: imgs.slice(0, 9), allImages: imgs.slice(0, 24),
     ok: !!title && !/^(shopee|lazada|tiktok)/i.test(title)
@@ -461,8 +472,10 @@ async function probeVariantPricesInPage() {
   const text = (el) => (el?.innerText || el?.textContent || "").trim();
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   let box = document.querySelector("h1");
-  while (box && box.parentElement && box !== document.body && !(/จำนวน|Quantity/i.test(text(box)) && /[฿]/.test(text(box)))) box = box.parentElement;
-  if (!box || box === document.body) return { n: 0 };
+  while (box && box.parentElement && box !== document.body && text(box).length < 4000 && !(/จำนวน|Quantity/i.test(text(box)) && /[฿]/.test(text(box)))) box = box.parentElement;
+  if (!box || box === document.body || text(box).length >= 4000) return { n: 0 };
+  const big = [...box.querySelectorAll("*")].filter(el => /^[฿]\s?[\d,]+/.test(text(el)) && ![...el.children].some(c => /[฿]/.test(text(c))) && parseFloat(getComputedStyle(el).fontSize) >= 20).length;
+  if (big > 1) return { n: 0 };                         // not the info box: other products' prices are in it
   const NOT_PRICE = /ลด|โค้ด|ส่วนลด|ขั้นต่ำ|ประหยัด|คอม|coin|เหรียญ|voucher|\boff\b|\bmin\b/i;
   const PRICE = /^[฿]\s?[\d,]+(?:\.\d+)?(?:\s*[-–~]\s*[฿]?\s?[\d,]+(?:\.\d+)?)?$/;
   const shownPrices = () => {

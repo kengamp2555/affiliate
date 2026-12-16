@@ -293,10 +293,11 @@ async function grabUrl(url) {
       await new Promise(r => setTimeout(r, 2500));
       const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: grabProductInPage }).catch(() => [{}]);
       const p = res?.result;
-      if (p?.ok && (!best || p.images.length > best.images.length)) best = p;
-      if (best?.images.length >= 5) break;
+      // a read with the complete price/options box beats one with more photos (the page renders late)
+      if (p?.ok && (!best || (p.infoOk && !best.infoOk) || (p.infoOk === best.infoOk && p.images.length > best.images.length))) best = p;
+      if (best?.infoOk && best.images.length >= 5) break;
     }
-    if (best?.variants?.length > 1) {
+    if (best?.infoOk && best.variants?.length > 1) {
       // the shown price belongs to the selected option: click every option and keep the cheapest / dearest
       const [pr] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: probeVariantPricesInPage }).catch(() => [{}]);
       const v = pr?.result;

@@ -88,11 +88,11 @@ $("grab").addEventListener("click", async () => {
     || products.find(x => (x.urlBad || !/^https?:/.test(x.url)) && sameProduct(x.title, p.title) && titleWords(x.title).some(w => /\d/.test(w) && /[a-z]/.test(w) && p.title.toLowerCase().includes(w)));
   if (dup) {
     if (dup.urlBad) { dup.imagePool = []; delete dup.clipImages; }   // photos fetched from the wrong page
-    Object.assign(dup, { url: p.url, urlBad: "", priceProbed: 0, title: p.title, price: p.price || dup.price, priceMax: p.priceMax || "", variants: p.variants || [], promo: p.promo || dup.promo,
+    Object.assign(dup, { url: p.url, urlBad: "", priceProbed: 0, priceVer: p.infoOk ? 2 : 0, title: p.title, price: p.price || dup.price, priceMax: p.priceMax || "", variants: p.infoOk === false ? (dup.variants ?? null) : (p.variants || []), promo: p.promo || dup.promo,
       desc: p.desc || dup.desc, images: p.images.length ? p.images : dup.images });
     msg($("grabMsg"), "อัปเดตสินค้าเดิมแล้ว: " + p.title, "ok");
   } else {
-    products.unshift({ id: uid(), ...p, link: "", captions: {}, addedAt: Date.now() });
+    products.unshift({ id: uid(), ...p, priceVer: p.infoOk ? 2 : 0, link: "", captions: {}, addedAt: Date.now() });   // 2 = clip.js PRICE_VER
     msg($("grabMsg"), "เพิ่มแล้ว: " + p.title, "ok");
   }
   await saveProducts();

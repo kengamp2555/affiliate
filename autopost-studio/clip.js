@@ -222,7 +222,7 @@ async function grabMore() {
   if (r?.error || !got.length) return { error: r?.error || "ไม่เจอรูปในหน้าสินค้า" };
   const mp = mergePrice(r.product);
   await patchProduct(P.id, { imagePool: [...new Set([...(P.imagePool || []), ...got])].slice(0, 30), desc: P.desc || r.product.desc || "",
-    price: mp.price, priceMax: mp.priceMax, variants: r.product.variants || [], promo: r.product.promo || {} });
+    price: mp.price, priceMax: mp.priceMax, variants: r.product.infoOk === false ? (P.variants ?? null) : (r.product.variants || []), promo: r.product.promo || {} });
   priceWarn = mp.note ? { id: P.id, text: mp.note } : priceWarn;
   renderPriceInfo();
   const have = new Set(media.map(m => m.src));
@@ -289,6 +289,7 @@ for (const k of ["hook", "cta", "caption"]) $(k).addEventListener("input", () =>
 
 // ---------- 💰 price / options / promo ----------
 const promoOpts = () => ({ on: $("promoOn").checked, text: $("promoText").value.trim() });
+const PRICE_VER = 2;    // bump when the page reading changes so stored products are re-read once
 let priceWarn = null;   // {id, text}: a background price read that was not saved (too far from the known price)
 function renderPriceInfo() {
   if (!P) { $("priceInfo").textContent = ""; return; }
@@ -310,7 +311,8 @@ function mergePrice(g) {
   const codeAmt = (g.promo?.codes || []).map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, ""));
   const old = +P.price || 0, lo = +g.price || 0, hi = +g.priceMax || 0;
   const oldOk = old > 0 && !codeAmt.includes(String(old));
-  const newOk = lo > 0 && !g.priceSuspect && !codeAmt.includes(String(lo));
+  const newOk = lo > 0 && !g.priceSuspect && g.infoOk !== false && !codeAmt.includes(String(lo));
+  if (g.infoOk === false && oldOk) return { price: P.price, priceMax: P.priceMax || "", note: "หน้าสินค้ายังโหลดส่วนราคา/ตัวเลือกไม่ครบ — ใช้ราคาเดิม (กด 🔄 เช็กราคา ลองใหม่ได้)" };
   if ((!oldOk || g.fixedUrl) && newOk) return { price: String(lo), priceMax: hi > lo ? String(hi) : "" };
   if (!oldOk) return newOk ? { price: String(lo), priceMax: hi > lo ? String(hi) : "" } : { price: P.price || "", priceMax: P.priceMax || "" };
   if (newOk && Math.abs(lo - old) <= old * 0.4) return { price: String(lo), priceMax: hi > lo ? String(hi) : "" };
@@ -327,8 +329,9 @@ async function checkPrice(force) {
   }
   const g = r.product;
   const { price, priceMax, note } = mergePrice(g);
+  if (g.infoOk !== false && !r.error) await patchProduct(P.id, { priceVer: PRICE_VER });
   priceWarn = note ? { id: P.id, text: note } : null;
-  await patchProduct(P.id, { price, priceMax, variants: g.variants || [], promo: g.promo || {},
+  await patchProduct(P.id, { price, priceMax, variants: g.infoOk === false ? (P.variants ?? null) : (g.variants || []), promo: g.promo || {},
     imagePool: [...new Set([...(P.imagePool || []), ...(g.allImages || g.images || [])])].slice(0, 30), desc: P.desc || g.desc || "" });
   renderPriceInfo();
   fillSelect(); $("prod").value = P.id;
@@ -361,7 +364,8 @@ $("chkPrice").addEventListener("click", async () => {
 async function aiScript() {
   // price equal to a voucher amount ("ลด ฿5") = read wrong by an older version → read the page again
   const voucherPrice = (P.promo?.codes || []).some(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, "") === String(+P.price));
-  if (/^https?:/.test(P.url || "") && (!Array.isArray(P.variants) || voucherPrice)) {
+  // PRICE_VER: products read before the price fixes of 0.9.9 are re-read once (their options/price may be wrong)
+  if (/^https?:/.test(P.url || P.link || "") && (!Array.isArray(P.variants) || voucherPrice || P.priceVer !== PRICE_VER)) {
     msg("กำลังเช็กราคาและตัวเลือกจากหน้าสินค้า (กันพูดราคาผิด)…");
     await checkPrice(true);
   }
