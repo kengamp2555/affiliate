@@ -199,8 +199,10 @@ async function grabMore() {
   const r = await send({ cmd: "grabUrl", url: P.url });
   const got = r?.product?.allImages || r?.product?.images || [];
   if (r?.error || !got.length) return { error: r?.error || "ไม่เจอรูปในหน้าสินค้า" };
+  const mp = mergePrice(r.product);
   await patchProduct(P.id, { imagePool: [...new Set([...(P.imagePool || []), ...got])].slice(0, 30), desc: P.desc || r.product.desc || "",
-    price: r.product.price || P.price, priceMax: r.product.priceMax || "", variants: r.product.variants || [], promo: r.product.promo || {} });
+    price: mp.price, priceMax: mp.priceMax, variants: r.product.variants || [], promo: r.product.promo || {} });
+  priceWarn = mp.note ? { id: P.id, text: mp.note } : priceWarn;
   renderPriceInfo();
   const have = new Set(media.map(m => m.src));
   const add = got.filter(u => !have.has(u) && !have.has(hiRes(u)));
@@ -266,6 +268,7 @@ for (const k of ["hook", "cta", "caption"]) $(k).addEventListener("input", () =>
 
 // ---------- 💰 price / options / promo ----------
 const promoOpts = () => ({ on: $("promoOn").checked, text: $("promoText").value.trim() });
+let priceWarn = null;   // {id, text}: a background price read that was not saved (too far from the known price)
 function renderPriceInfo() {
   if (!P) { $("priceInfo").textContent = ""; return; }
   const f = priceFacts(P);
@@ -276,7 +279,21 @@ function renderPriceInfo() {
   if (!f.variants) parts.push(/^https?:/.test(P.url || "") ? "ยังไม่ได้เช็กตัวเลือก — คลิปจะพูดว่า \"เริ่มต้น\"" : "ไม่รู้ตัวเลือก — คลิปจะพูดว่า \"เริ่มต้น\"");
   if (P.promo?.freeShip) parts.push("🚚 ส่งฟรี");
   if (P.promo?.codes?.length) parts.push("🎟️ " + P.promo.codes.join(", "));
+  if (priceWarn?.id === P.id) parts.push("⚠️ " + priceWarn.text);
   $("priceInfo").textContent = parts.join(" • ");
+}
+// Merge a price read in a background tab into the product. A background read can be wrong (a preselected
+// dearer option, a voucher, some other ฿ on the page), so a known price only moves when the new one is close
+// (±40%); a far-off read is reported, not saved. The ✏️ button is for real big price changes.
+function mergePrice(g) {
+  const codeAmt = (g.promo?.codes || []).map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, ""));
+  const old = +P.price || 0, lo = +g.price || 0, hi = +g.priceMax || 0;
+  const oldOk = old > 0 && !codeAmt.includes(String(old));
+  const newOk = lo > 0 && !g.priceSuspect && !codeAmt.includes(String(lo));
+  if (!oldOk) return newOk ? { price: String(lo), priceMax: hi > lo ? String(hi) : "" } : { price: P.price || "", priceMax: P.priceMax || "" };
+  if (newOk && Math.abs(lo - old) <= old * 0.4) return { price: String(lo), priceMax: hi > lo ? String(hi) : "" };
+  const max = g.priceProbed && Math.max(hi, lo) > old ? String(Math.max(hi, lo)) : (P.priceMax || "");
+  return { price: P.price, priceMax: max, note: `อ่านราคาจากหน้าสินค้าได้ ฿${fmtBaht(lo || 0)}${g.priceDebug ? ` (ld ${g.priceDebug.ld || "-"} / จอ ${g.priceDebug.shown || "-"})` : ""} ต่างจากเดิม ฿${fmtBaht(old)} มาก — ใช้ราคาเดิม ถ้าราคาเปลี่ยนจริงกด ✏️ แก้ราคา` };
 }
 // read price range / options / promo from the product page (background tab), once per product
 async function checkPrice(force) {
@@ -284,21 +301,14 @@ async function checkPrice(force) {
   const r = await send({ cmd: "grabUrl", url: P.url });
   if (r?.error || !r?.product) return { error: r?.error || "อ่านหน้าสินค้าไม่ได้" };
   const g = r.product;
-  // never trade a known price for one that looks wrong: empty, equal to a voucher ("ลด ฿5"), or < 30% of the old one
-  const codeAmt = (g.promo?.codes || []).map(c => (c.match(/[฿]\s?([\d,]+)/) || [])[1]?.replace(/,/g, ""));
-  const looksWrong = !g.price || g.priceSuspect || codeAmt.includes(String(+g.price)) || (+P.price > 0 && +g.price < +P.price * 0.3);
-  const keepOld = looksWrong && +P.price > 0 && !codeAmt.includes(String(+P.price));
-  let price = keepOld ? P.price : (g.price || P.price), priceMax = keepOld ? (+g.priceMax > +P.price ? g.priceMax : P.priceMax || "") : (g.priceMax || "");
-  // options not clicked through: the page showed ONE option's price, so never move "เริ่มต้น" above the price we had
-  if (!g.priceProbed && (g.variants || []).length > 1 && +P.price > 0 && +price > +P.price && !codeAmt.includes(String(+P.price))) {
-    priceMax = String(Math.max(+price, +priceMax || 0)); price = P.price;
-  }
+  const { price, priceMax, note } = mergePrice(g);
+  priceWarn = note ? { id: P.id, text: note } : null;
   await patchProduct(P.id, { price, priceMax, variants: g.variants || [], promo: g.promo || {},
     imagePool: [...new Set([...(P.imagePool || []), ...(g.allImages || g.images || [])])].slice(0, 30), desc: P.desc || g.desc || "" });
   renderPriceInfo();
   fillSelect(); $("prod").value = P.id;
   drawFrame(0.6);
-  return { ok: true };
+  return { ok: true, note };
 }
 // type the right price by hand ("39" or "39-129") when the page shows something else
 $("editPrice").addEventListener("click", async () => {
@@ -309,6 +319,7 @@ $("editPrice").addEventListener("click", async () => {
   const m = v.replace(/[,฿\s]/g, "").match(/^(\d+(?:\.\d+)?)(?:[-–~](\d+(?:\.\d+)?))?$/);
   if (!m) return msg("พิมพ์เป็นตัวเลข เช่น 39 หรือ 39-129", "err");
   const hi = m[2] && +m[2] > +m[1] ? m[2] : "";
+  priceWarn = null;
   await patchProduct(P.id, { price: m[1], priceMax: hi, ...(hi && !(P.variants || []).length ? { variants: ["หลายแบบ"] } : {}) });
   renderPriceInfo(); fillSelect(); $("prod").value = P.id; drawFrame(0.6);
   msg("แก้ราคาแล้ว — กด ✨ ให้ AI เขียนสคริปต์ใหม่ หรือ 📝 แม่แบบ (สคริปต์เดิมยังพูดราคาเก่า)", "ok");

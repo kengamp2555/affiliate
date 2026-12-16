@@ -78,8 +78,7 @@ function grabProductInPage() {
   if (range) {
     const lo = range[1].replace(/,/g, ""), hi = range[2].replace(/,/g, "");
     if (+hi > +lo) { price = lo; priceMax = hi; }
-  } else if (shown && (!offers || !(+offers.highPrice > +offers.lowPrice))) {
-    // on-screen price wins over a single JSON-LD price (that one can be the regular / another option's price)
+  } else if (shown && !offers) {
     price = shown.replace(/[^\d.]/g, "");
   }
   const NOT_OPTION = /^(เพิ่มไปยังรถเข็น|ซื้อสินค้า|ซื้อเลย|add to cart|buy now|chat|แชท|ติดตาม|follow|ดูร้านค้า|[-+−]|\d+|ดูแผน.*|.*รีวิว.*|favorite.*|increase|decrease|เพิ่มจำนวน|ลดจำนวน)$/i;
@@ -142,7 +141,8 @@ function grabProductInPage() {
   const shop = (ld?.brand && (ld.brand.name || ld.brand)) || meta("og:site_name") || "";
 
   return {
-    site, title, price, priceMax, priceSuspect, variants, promo, desc, shop: typeof shop === "string" ? shop : "",
+    site, title, price, priceMax, priceSuspect, variants, promo, desc,
+    priceDebug: { ld: offers ? [offers.price, offers.lowPrice, offers.highPrice].filter(Boolean).join("/") : "", shown, at: location.pathname.slice(0, 60) }, shop: typeof shop === "string" ? shop : "",
     url: location.href.split("#")[0], images: imgs.slice(0, 9), allImages: imgs.slice(0, 24),
     ok: !!title && !/^(shopee|lazada|tiktok)/i.test(title)
   };
