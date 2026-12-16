@@ -236,7 +236,7 @@ async function readAffOffersInPage(scrolls) {
 // Types the keyword into the page's own search box, presses ค้นหา, then reads the product cards
 // (commission %, price, sold) page by page using the page's pagination. Optionally clicks
 // "เอา ลิงก์" on each card to read the affiliate link from the popup.
-async function affSearchInPage(keyword, pages, getLinks) {
+async function affSearchInPage(keyword, pages, getLinks, onlyChecked) {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   // ⏹ the side panel's stop button sets window.__apStop (background "affStop") → return what was read so far
   window.__apStop = false;
@@ -438,6 +438,24 @@ async function affSearchInPage(keyword, pages, getLinks) {
   for (let t = 0; t < 10000 && !cards().length && !stopped(); t += 300) await sleep(300);
   if (stopped()) return { items: [], pagesRead: 0, stopped: true, debug };
   if (!cards().length) return { error: "ไม่เจอการ์ดสินค้าในหน้านี้ (ลองคำค้นอื่น)" };
+
+  // ✅ only the cards the owner ticked on the portal page itself (the card's own checkbox), current page only
+  const isTicked = (c) => !!c.querySelector('input[type=checkbox]:checked, .ant-checkbox-checked, .ant-checkbox-wrapper-checked, [role=checkbox][aria-checked=true]');
+  if (onlyChecked) {
+    const picked = cards().filter(isTicked);
+    if (!picked.length) return { error: "ยังไม่ได้ติ๊กสินค้าในหน้า ข้อเสนอ ผลิตภัณฑ์ — ติ๊ก ☑️ ที่การ์ดสินค้าที่ต้องการก่อน แล้วกดปุ่มนี้ใหม่", noneTicked: true };
+    await loadImages();
+    const out = [];
+    for (const c of cards().filter(isTicked)) {
+      const it = readCard(c);
+      if (!it.title) continue;
+      if (getLinks && !it.link && !stopped()) it.link = await linkFor(c);
+      delete it._card;
+      if (!it.url) it.url = it.link || "aff:" + it.title;
+      out.push(it);
+    }
+    return { items: out, pagesRead: 1, picked: picked.length, stopped: stopped(), debug };
+  }
 
   // 2) Read N pages
   const items = new Map();

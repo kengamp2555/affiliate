@@ -332,10 +332,10 @@ async function scanActiveTab(scrolls) {
 
 // ---------- Search inside affiliate.shopee.co.th/offer/product_offer (no API needed) ----------
 const OFFER_URL = "https://affiliate.shopee.co.th/offer/product_offer";
-async function runAffSearch(tabId, keyword, pages, getLinks) {
+async function runAffSearch(tabId, keyword, pages, getLinks, onlyChecked) {
   try {
     const [res] = await chrome.scripting.executeScript({
-      target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages || 1, !!getLinks]
+      target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages || 1, !!getLinks, !!onlyChecked]
     });
     const r = res?.result || { error: "ไม่ได้ผลลัพธ์" };
     if (r.items && !r.items.length && !r.stopped) return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
@@ -349,6 +349,14 @@ async function affStop() {
   const tabs = await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/*" });
   for (const t of tabs) await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: () => { window.__apStop = true; } }).catch(() => {});
   return { ok: true };
+}
+// ✅ read only the products the owner ticked on the open "ข้อเสนอ ผลิตภัณฑ์" page (with their links)
+async function affPicked() {
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const tab = /^https:\/\/affiliate\.shopee\.co\.th\/offer/.test(active?.url || "") ? active
+    : (await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/offer/*" }))[0];
+  if (!tab) return { error: "เปิดหน้า affiliate.shopee.co.th → ข้อเสนอ ผลิตภัณฑ์ แล้วติ๊กสินค้าที่ต้องการก่อน" };
+  return runAffSearch(tab.id, null, 1, true, true);
 }
 async function affSearch(keyword, pages, getLinks) {
   let [tab] = await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/offer/product_offer*" });
@@ -419,6 +427,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
       case "affSearch": return affSearch(msg.keyword, msg.pages, msg.getLinks);
+      case "affPicked": return affPicked();
       case "affStop": return affStop();
       case "aff": return makeAffiliateLink(msg.url, msg.subId);
       case "write": return writeCaptions(msg.product, msg.opts);

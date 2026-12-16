@@ -275,6 +275,24 @@ async function affPortalSearch() {
   msg($("hMsg"), (r.stopped ? "⏹ หยุดแล้ว — " : "") + `"${kw}": อ่าน ${r.pagesRead}/${pages} หน้า เจอ ${r.items.length} สินค้า${withLink ? ` (มีลิงก์ ${withLink})` : ""} • เรียงตามความคุ้ม เปลี่ยนการเรียงได้ด้านล่าง`, "ok");
   renderHot();
 }
+// ✅ the owner ticks the cards on the portal page himself → those go straight into the product list, with links
+$("oPicked").addEventListener("click", async () => {
+  $("oPicked").disabled = $("oSearch").disabled = true; $("oStop").hidden = false; $("oStop").disabled = false;
+  msg($("hMsg"), "กำลังอ่านสินค้าที่ติ๊กไว้ในหน้า Shopee Affiliate และกด \"เอา ลิงก์\" ให้ทีละชิ้น… อย่าปิดแท็บนั้น");
+  busy(true);
+  const r = await send({ cmd: "affPicked" });
+  busy(false);
+  $("oPicked").disabled = $("oSearch").disabled = false; $("oStop").hidden = true;
+  if (r.error) return msg($("hMsg"), r.error, "err");
+  const nt = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const add = r.items.filter(i => !sameUrl(i.url) && !products.some(p => nt(p.title) === nt(i.title)));
+  const now = Date.now();
+  add.slice().reverse().forEach((i, n) => products.unshift({ id: uid(), desc: "", link: "", captions: {}, ...i, addedAt: now + n }));
+  await saveProducts();
+  renderProducts(); renderHot();
+  const noLink = add.filter(i => !i.link).length, dup = r.items.length - add.length;
+  msg($("hMsg"), `${r.stopped ? "⏹ หยุดแล้ว — " : ""}เพิ่ม ${add.length} สินค้าที่ติ๊กไว้เข้าคลังแล้ว${dup ? ` (มีในคลังแล้ว ${dup})` : ""}${noLink ? ` • ${noLink} ชิ้นยังไม่ได้ลิงก์ (กด ⚡ สร้างลิงก์ทีหลังได้)` : ""} • อย่าลืมเอาติ๊กในหน้า Affiliate ออกก่อนเลือกชุดใหม่`, add.length ? "ok" : "err");
+});
 $("hList").addEventListener("change", (e) => {
   const u = e.target.closest("[data-url]")?.dataset.url;
   if (!u) return;
