@@ -1,5 +1,5 @@
 {
-  "version": "0.17.2",
+  "version": "0.17.3",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "▶️ กดโพสต์จากหน้าดูคลิป → หน้าทำคลิปของสินค้านั้นเด้งขึ้นมาด้วย (ดูสถานะ iPhone ได้) พร้อมโชว์คลิปเดิมและปุ่มโพสต์ • กด 🎬 ซ้ำจะสลับไปแท็บเดิมแทนการเปิดแท็บใหม่"
+  "notes": "📱 แก้โพสต์ Shopee ผ่าน iPhone ขึ้น \"Not authorized for performing UI testing actions\" — ตัวควบคุมที่เปิดค้างไว้หมดสิทธิ์ ระบบจะเริ่มตัวใหม่แล้วทำต่อให้เอง (ถ้าจอล็อกจะรอให้ใส่รหัส)"
 }

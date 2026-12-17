@@ -299,7 +299,22 @@ try {
   await dropClip(udid, src);
   // a fresh session: one opened earlier stays bound to the app that was in front then (lock screen / old app)
   p = await new WDA(`http://[${ip}]:8100`).open();
-  const r = await shopee(p);
+  let r;
+  try { r = await shopee(p); }
+  catch (e) {
+    // a WebDriverAgent kept from an earlier job can lose iOS's UI-automation permission
+    // ("Not authorized for performing UI testing actions") → start a fresh one and run the steps again
+    if (!/Not authorized for performing UI testing|XCTDaemonErrorDomain/i.test(e.message)) throw e;
+    log("WDA lost authorization → restart");
+    status("running", "เริ่มตัวควบคุม iPhone ใหม่ (สิทธิ์เดิมหมดอายุ)…");
+    await p.close();
+    await wda(udid, "");
+    const w1 = await new WDA(`http://[${ip}]:8100`).open();
+    await waitUnlocked(w1);
+    await w1.close();
+    p = await new WDA(`http://[${ip}]:8100`).open();
+    r = await shopee(p);
+  }
   status(r.state, r.msg, { product: r.product });
 } catch (e) {
   status("error", String(e.message || e));
