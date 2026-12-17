@@ -255,7 +255,7 @@ async function postFacebook(c) {
   const { settings = {} } = await chrome.storage.local.get("settings");
   const addProduct = settings.fbAddProduct !== false;
   const opts = {
-    link: c.link || "", addProduct, autoPost: !!settings.fbAutoPost,
+    link: c.link || "", addProduct, autoPost: !!settings.fbAutoPost, aiLabel: settings.fbAiLabel !== false,
     linkName: (c.title || "").replace(/[\[【(（][^\]】)）]*[\]】)）]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
   };
   // the link goes into Facebook's "เพิ่มสินค้า" box → keep it out of the caption

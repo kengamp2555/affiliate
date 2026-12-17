@@ -546,7 +546,7 @@ async function aiScript() {
     msg("กำลังเช็กราคาและตัวเลือกจากหน้าสินค้า (กันพูดราคาผิด)…");
     await checkPrice(true);
   }
-  const r = await writeClipScript(P, { promo: promoOpts(), tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), presenter: flowVids.some(v => v.on), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
+  const r = await writeClipScript(P, { promo: promoOpts(), tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), presenter: flowVids.some(v => v.on), gender: speakerGender(), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
   if (r.error) return r;
   S = r.script;
   renderScript();
@@ -910,8 +910,18 @@ function pickMime() {
   return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
 }
 // Plays the clip on the canvas (and speakers); with record=true returns the recorded Blob.
+// the voice that will speak decides ค่ะ / ครับ (the 🧑 presenter decides the voice when there is one)
+const speakerGender = () => $("voiceOn").checked ? voiceGender(voiceChoice().voice) : "";
+function fixScriptGender() {
+  const g = speakerGender();
+  if (!g) return;
+  const before = JSON.stringify(S);
+  S = scriptGender(S, g);
+  if (JSON.stringify(S) !== before) { renderScript(); if (P) patchProduct(P.id, { clipScript: S }); }
+}
 async function play(record) {
   if (!P) throw new Error("เลือกสินค้าก่อน");
+  fixScriptGender();
   if (!activeMedia().length && !flowVids.some(v => v.on)) throw new Error("ไม่มีรูปในคลิป — กด 📥 ดึงรูปเพิ่ม หรือ ➕ เพิ่มรูปจากเครื่อง");
   msg($("voiceOn").checked ? "กำลังสร้างเสียงพากย์…" : "");
   const v = await getVoice();
@@ -1136,6 +1146,7 @@ async function afterClip(n) {
   $("afGap").value = settings.clipFbGap ?? 60;
   $("fbProd").checked = settings.fbAddProduct !== false;
   $("fbAuto").checked = !!settings.fbAutoPost;
+  $("fbAi").checked = settings.fbAiLabel !== false;
   $("afSp").checked = !!settings.clipAfterSp;
   $("afBoth").checked = !!settings.clipAfterBoth && !settings.clipAfterFb && !settings.clipAfterSp;
   $("spAuto").checked = !!settings.spAutoPost;
@@ -1147,10 +1158,10 @@ async function afterClip(n) {
 // "both" and the single FB / Shopee queue options would queue the clip twice: ticking one side unticks the other
 $("afBoth").addEventListener("change", () => { if ($("afBoth").checked) $("afFb").checked = $("afSp").checked = false; });
 for (const id of ["afFb", "afSp"]) $(id).addEventListener("change", () => { if ($(id).checked) $("afBoth").checked = false; });
-for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto", "afSp", "afBoth", "spAuto", "spMax", "spHours"]) $(id).addEventListener("change", async () => {
+for (const id of ["afTg", "afFb", "afGap", "fbProd", "fbAuto", "fbAi", "afSp", "afBoth", "spAuto", "spMax", "spHours"]) $(id).addEventListener("change", async () => {
   const { settings = {} } = await chrome.storage.local.get("settings");
   await chrome.storage.local.set({ settings: { ...settings, clipAfterTg: $("afTg").checked, clipAfterFb: $("afFb").checked, clipFbGap: +$("afGap").value,
-    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked, clipAfterSp: $("afSp").checked, clipAfterBoth: $("afBoth").checked, spAutoPost: $("spAuto").checked,
+    fbAddProduct: $("fbProd").checked, fbAutoPost: $("fbAuto").checked, fbAiLabel: $("fbAi").checked, clipAfterSp: $("afSp").checked, clipAfterBoth: $("afBoth").checked, spAutoPost: $("spAuto").checked,
     spMaxDay: Math.max(1, +$("spMax").value || 5), spHours: $("spHours").value.trim() || "8-22" } });
 });
 

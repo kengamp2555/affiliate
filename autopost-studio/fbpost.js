@@ -1,6 +1,7 @@
 // Runs inside facebook.com/reels/create (injected by background postFacebook).
 // Attaches the clip file to the upload box, then puts the caption into the description box when it appears.
-// opts: {link, linkName, addProduct, autoPost}
+// opts: {link, linkName, addProduct, autoPost, aiLabel}
+//   aiLabel → switch on Facebook's "AI info / made with AI" label (the clip's voice, script and presenter are AI)
 //   addProduct → press "ถัดไป", open "เพิ่มสินค้า" and add the affiliate link; autoPost → also press "โพสต์".
 async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   // tell the extension how it went (shown as a Chrome notification when the link didn't get in)
@@ -26,6 +27,52 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   box.querySelector("#aps-dbg").onclick = async (e) => { await navigator.clipboard.writeText("AutoPost FB debug\n" + steps.join("\n")); e.target.textContent = "✓ คัดลอกแล้ว — วางส่งในแชตได้เลย"; };
   box.querySelector("#aps-copy").onclick = async (e) => { await navigator.clipboard.writeText(text); e.target.textContent = "✓ คัดลอกแล้ว"; };
   const status = (s) => { log("status: " + s.replace(/<[^>]+>/g, "")); const el = box.querySelector("#aps-st"); if (el) el.innerHTML = s; };
+
+  // ---- 🤖 Facebook's AI label: a switch/checkbox whose own row talks about AI info / made or altered with AI ----
+  const AI_ROW = /(\bAI\b|เอไอ|ปัญญาประดิษฐ์)/i, AI_WORD = /(label|info|ป้าย|ข้อมูล|made|สร้าง|altered|ดัดแปลง|generated|แก้ไข)/i;
+  const SW = '[role="switch"], input[type="checkbox"], [role="checkbox"], [aria-checked]';
+  const swText = (el) => {
+    const own = (el.innerText || "").trim();
+    for (let c = el.parentElement, i = 0; c && i < 6; c = c.parentElement, i++) {
+      if (c.querySelectorAll(SW).length > 1) break;
+      const t = (c.innerText || "").replace(/\s+/g, " ").trim();
+      if (t.length > own.length) return t + " " + (el.getAttribute("aria-label") || "");
+    }
+    return (el.getAttribute("aria-label") || "") + " " + own;
+  };
+  const aiSwitch = () => [...document.querySelectorAll(SW)].filter(el => !box.contains(el) && (visible(el) || el.type === "checkbox"))
+    .find(el => { const t = swText(el); return AI_ROW.test(t) && AI_WORD.test(t) && t.length < 400; });
+  const isOn = (el) => el.checked === true || el.getAttribute("aria-checked") === "true";
+  let aiDone = false;
+  async function tickAi(secs) {
+    if (!opts.aiLabel || aiDone) return aiDone;
+    for (let i = 0; i < secs * 2; i++) {
+      let sw = aiSwitch();
+      if (!sw && i % 6 === 2) {   // the label may sit under a collapsed "advanced / more options" section
+        const more = [...document.querySelectorAll('[role="button"], button, [aria-expanded="false"]')].filter(el => visible(el) && !box.contains(el))
+          .find(el => /การตั้งค่าขั้นสูง|ตัวเลือกเพิ่มเติม|advanced settings|more options|ป้ายกำกับ ai|ai info|ข้อมูล ai/i.test((el.innerText || el.getAttribute("aria-label") || "").trim()) && (el.innerText || "").length < 60);
+        if (more && more.getAttribute("aria-expanded") !== "true") { more.click(); await sleep(800); sw = aiSwitch(); }
+      }
+      if (sw) {
+        log("ai switch: " + JSON.stringify(swText(sw).slice(0, 100)) + " on=" + isOn(sw));
+        if (!isOn(sw)) {
+          (sw.tagName === "INPUT" ? (sw.closest("label") || sw) : sw).click();
+          await sleep(900);
+          // a confirm pop-up may follow ("เพิ่ม/ยืนยัน/Add/Confirm")
+          const ok = [...document.querySelectorAll('[role="dialog"] [role="button"], [role="dialog"] button')].filter(el => visible(el) && !box.contains(el))
+            .find(el => /^(เพิ่ม|ยืนยัน|ตกลง|เปิด|Add|Confirm|OK|Turn on)$/i.test((el.innerText || el.getAttribute("aria-label") || "").trim()));
+          if (ok) { ok.click(); await sleep(700); }
+        }
+        aiDone = isOn(aiSwitch() || sw);
+        log("ai label " + (aiDone ? "ON" : "click did not stick"));
+        return aiDone;
+      }
+      await sleep(500);
+    }
+    log("ai switch not found; switches=" + [...document.querySelectorAll(SW)].filter(visible).slice(0, 12).map(el => JSON.stringify(swText(el).slice(0, 50))).join(" | "));
+    return false;
+  }
+  const aiNote = () => !opts.aiLabel ? "" : aiDone ? "<br>🤖 ติ๊ก <b>ป้ายกำกับ AI</b> ให้แล้ว" : "<br>⚠️ ยังหาปุ่ม <b>ป้ายกำกับ AI</b> ไม่เจอ — ติ๊กเองก่อนโพสต์ (กด 🐞 ส่งข้อมูลให้ผู้พัฒนาได้)";
 
   // 1) the file
   const bin = atob(b64);
@@ -85,8 +132,9 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   }
   if (!captioned) return report({ ok: true, caption: false });
   if (!opts.addProduct) {
-    status("✅ ใส่แคปชันแล้ว → กด <b>ถัดไป</b> ตรวจความถูกต้อง แล้วกด <b>โพสต์</b>");
-    return report({ ok: true, caption: true });
+    status("✅ ใส่แคปชันแล้ว → กด <b>ถัดไป</b> ตรวจความถูกต้อง แล้วกด <b>โพสต์</b>" + (opts.aiLabel ? "<br>⏳ รอหน้าที่มีปุ่ม ป้ายกำกับ AI แล้วจะติ๊กให้…" : ""));
+    if (opts.aiLabel) { await tickAi(600); status("✅ ใส่แคปชันแล้ว → ตรวจแล้วกด <b>โพสต์</b>" + aiNote()); }
+    return report({ ok: true, caption: true, aiLabel: aiDone });
   }
 
   // ---- helpers to find Facebook's buttons by their text ----
@@ -173,10 +221,18 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   const closed = await waitFor(() => !document.body.contains(dlg) || !visible(dlg), 15);
   if (!closed) return manual("Facebook ยังไม่ปิดหน้าต่างเพิ่มสินค้า — ตรวจข้อความในหน้าต่างนั้น");
 
+  // 4b) 🤖 AI label (on this page, or after one more "ถัดไป" on newer layouts)
+  if (opts.aiLabel) {
+    status("⏳ กำลังติ๊ก <b>ป้ายกำกับ AI</b>…");
+    if (!(await tickAi(6))) {
+      const next = findBtn(NEXT);
+      if (next && !disabled(next)) { click(next); await sleep(1500); await tickAi(8); }
+    }
+  }
   // 5) โพสต์ — automatically, or leave it to the owner
-  if (!opts.autoPost) {
-    status("✅ แนบคลิป ใส่แคปชัน และเพิ่มลิงก์สินค้าแล้ว<br>👉 ตรวจตัวอย่าง แล้วกด <b>โพสต์</b> เอง");
-    return report({ ok: true, caption: true, product: true });
+  if (!opts.autoPost || (opts.aiLabel && !aiDone)) {
+    status("✅ แนบคลิป ใส่แคปชัน และเพิ่มลิงก์สินค้าแล้ว" + aiNote() + "<br>👉 ตรวจตัวอย่าง แล้วกด <b>โพสต์</b> เอง");
+    return report({ ok: true, caption: true, product: true, aiLabel: aiDone });
   }
   status("⏳ กำลังกด <b>โพสต์</b>…");
   await sleep(1500);
@@ -184,5 +240,5 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   if (!post) return manual("ปุ่ม โพสต์ ยังกดไม่ได้");
   click(post);
   status("🎉 กดโพสต์แล้ว — รอ Facebook ประมวลผลสักครู่ (อย่าเพิ่งปิดแท็บ)");
-  return report({ ok: true, caption: true, product: true, posted: true });
+  return report({ ok: true, caption: true, product: true, posted: true, aiLabel: aiDone });
 }

@@ -111,6 +111,30 @@ function promoFacts(p, promo = {}) {
   return { freeShip: !!pg.freeShip || /ส่งฟรี/.test(userText), codes: pg.codes || [], text: userText };
 }
 
+// 🙏 Thai polite endings follow the voice: a woman says ค่ะ / คะ (questions) / นะคะ, a man says ครับ.
+// politeFix(text, "woman"|"man") fixes scripts the AI, the template or an older version wrote for the other gender.
+const Q_WORDS = "ไหม|มั้ย|หรือเปล่า|รึเปล่า|เหรอ|หรอ|ยังไง|อย่างไร|อะไร|เท่าไร|เท่าไหร่|ใคร|ที่ไหน|ไหน|กี่|หรือยัง|ใช่ไหม|ใช่มั้ย";
+const END_B = "(?=[\\s!?.,…\"'”)\\]]|$)";
+function politeFix(text, gender) {
+  let t = String(text || "");
+  if (gender === "woman") {
+    t = t.replace(/ครับผม/g, "ค่ะ")
+      .replace(new RegExp(`(${Q_WORDS})(\\s*)(นะ)?ครับ`, "g"), "$1$2$3คะ")
+      .replace(/นะครับ/g, "นะคะ").replace(/ครับ/g, "ค่ะ")
+      .replace(/ผม(?=ใช้|ว่า|เอง|ชอบ|แนะนำ|บอก|ขอ|ก็|จะ|ได้|เลย|คิด|เจอ|ลอง|มี|อยาก)/g, "เรา");
+  } else if (gender === "man") {
+    t = t.replace(new RegExp(`(${Q_WORDS})(\\s*)(นะ)?ค[ะ่]ะ?` + END_B, "g"), "$1$2$3ครับ")
+      .replace(new RegExp("นะค[่]?ะ" + END_B, "g"), "นะครับ").replace(new RegExp("ค่ะ" + END_B, "g"), "ครับ")
+      .replace(new RegExp("คะ" + END_B, "g"), "ครับ").replace(/ดิฉัน/g, "ผม");
+  }
+  return t;
+}
+function scriptGender(script, gender) {
+  if (!gender || !script) return script;
+  return { ...script, hook: politeFix(script.hook, gender), cta: politeFix(script.cta, gender), caption: politeFix(script.caption, gender),
+    scenes: (script.scenes || []).map(sc => ({ ...sc, text: politeFix(sc.text, gender), say: politeFix(sc.say, gender) })) };
+}
+
 async function writeClipScript(product, opts = {}) {
   const secs = opts.seconds || 25;
   const pf = priceFacts(product);
@@ -148,6 +172,7 @@ ${opts.extra ? "หมายเหตุจากผู้ใช้: " + opts.ex
 - ห้ามบอกว่าในราคานี้ได้/แถม/รวม แบตเตอรี่ ที่ชาร์จ หรืออุปกรณ์เสริม เว้นแต่ชื่อสินค้าหรือชื่อตัวเลือกบอกชัดว่าราคานั้นรวมอยู่ — รูปสินค้ามักโชว์ของในชุดที่แพงกว่า อย่าเชื่อรูป
 - ${pf.bareOpt ? 'ถ้าพูดราคาเริ่มต้น ให้บอกว่า "เฉพาะตัวเครื่อง" และบอกว่ามีแบบครบชุดให้เลือก' : "ถ้ามีหลายตัวเลือก บอกได้ว่ามีหลายแบบให้เลือก"}
 ${promoBlock}
+${opts.gender === "woman" ? "ผู้พากย์เป็นผู้หญิง: ลงท้ายสุภาพด้วย ค่ะ (ประโยคบอกเล่า) / คะ (คำถาม) / นะคะ ห้ามใช้ ครับ หรือ ผม — ใช้สรรพนาม เรา" : opts.gender === "man" ? "ผู้พากย์เป็นผู้ชาย: ลงท้ายสุภาพด้วย ครับ / นะครับ ห้ามใช้ ค่ะ คะ — ใช้สรรพนาม ผม หรือ เรา" : ""}
 ${opts.presenter ? `ในคลิปมีช็อตคนนำเสนอสินค้าที่สร้างด้วย AI (ไม่ใช่ลูกค้าจริง):
 - ห้ามพูดว่าเป็นลูกค้า ห้ามพูดว่า "ใช้เองมา" "ซื้อมาใช้แล้ว" หรือเล่าประสบการณ์ใช้จริง ให้พูดแบบผู้นำเสนอแนะนำสินค้า
 - ฉากแรกพูดคู่กับภาพคนถือสินค้า ให้เป็นประโยคชวนดู` : ""}
@@ -162,12 +187,12 @@ ${opts.presenter ? `ในคลิปมีช็อตคนนำเสนอ
   const o = geminiJSONText(g.json);
   if (!o || !Array.isArray(o.scenes) || !o.scenes.length) return { error: "อ่านสคริปต์จาก AI ไม่ได้ ลองกดใหม่อีกครั้ง" };
   return {
-    script: {
+    script: scriptGender({
       hook: String(o.hook || "").trim(),
       scenes: o.scenes.map(s => ({ text: String(s.text || "").trim(), say: String(s.say || "").trim() })).filter(s => s.text || s.say),
       cta: String(o.cta || "กดตะกร้าเลย 🛒").trim(),
       caption: String(o.caption || "").trim()
-    }
+    }, opts.gender)
   };
 }
 
