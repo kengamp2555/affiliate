@@ -178,7 +178,7 @@ const FLOW_WHO = {
   man: "a friendly Thai man in his late 20s, casual neat outfit",
   hands: "only a person's hands (no face visible)"
 };
-const FLOW_RULES = "The product must look exactly like the reference image: same shape, size, colours, buttons and printed labels. Do not add, change or invent any logo, brand name or text. Vertical 9:16 smartphone video, about 8 seconds, natural daylight, realistic, handheld UGC style with gentle camera movement. No on-screen text, no subtitles, no captions, no watermark. No dialogue and no voice-over; soft ambient sound only.";
+const FLOW_RULES = "The product must look exactly like the reference image: same shape, size, colours, buttons and printed labels. Do not add, change or invent any logo, brand name or text. Vertical 9:16 smartphone video, about 8 seconds, natural daylight, realistic, handheld UGC style with gentle camera movement. No on-screen text, no subtitles, no captions, no watermark. No dialogue, no voice-over, no music, no singing; quiet natural room sound only.";
 function templateFlowPrompts(product, who = "woman") {
   const what = "the product shown in the reference image";
   const w = FLOW_WHO[who] || FLOW_WHO.woman;

@@ -231,12 +231,44 @@
     if (r?.error) throw new Error("ส่งวิดีโอไม่สำเร็จ: " + r.error);
     log("✅ ใส่คลิปคนให้สินค้าแล้ว — กลับไปหน้าทำคลิปได้เลย", "ok");
   }
+  // "Audio generation failed … update your settings to return silent videos": the clip page mutes Flow's sound
+  // anyway → open that tile's "settings" link, switch audio off / silent on, press the tile's Retry (once)
+  async function silentRetry(tile) {
+    log("🔇 Flow สร้างเสียงไม่ผ่าน → ตั้งให้ได้วิดีโอแบบไม่มีเสียง แล้วลองใหม่…");
+    const link = [...tile.querySelectorAll("button, a")].find(b => visible(b) && /^settings$/i.test(txt(b)));
+    (link || document.querySelector('button[aria-label="Settings"]'))?.click();
+    await sleep(1200);
+    const near = (el) => { let c = el; for (let i = 0; i < 4 && c; i++, c = c.parentElement) if (/audio|sound|silent|เสียง/i.test(txt(c)) && txt(c).length < 200) return txt(c); return ""; };
+    const sw = [...document.querySelectorAll('[role="switch"], [role="menuitemcheckbox"], [role="checkbox"], input[type="checkbox"], button[aria-checked], button[aria-pressed]')]
+      .filter(visible).map(el => ({ el, t: near(el) })).find(x => x.t);
+    let done = false;
+    if (sw) {
+      const on = sw.el.checked === true || sw.el.getAttribute("aria-checked") === "true" || sw.el.getAttribute("aria-pressed") === "true";
+      const wantOn = /silent|mute|ไม่มีเสียง|ปิดเสียง/i.test(sw.t) && !/generate audio|with audio|enable audio/i.test(sw.t);
+      if (on !== wantOn) { sw.el.click(); await sleep(700); }
+      done = true;
+      log(`ตั้งค่า: "${sw.t.slice(0, 50)}" ✓`, "ok");
+    } else {
+      saveSnap("audio-settings");
+      log("⚠️ หาสวิตช์เสียงในหน้าตั้งค่าไม่เจอ (เก็บข้อมูลหน้าไว้แล้ว) — ลองกดใหม่อย่างเดียว", "err");
+    }
+    esc(); await sleep(600);
+    if (/\/project\//.test(location.pathname) === false) history.back();
+    const retry = [...tile.querySelectorAll('button[aria-label="Retry"]')].find(visible) ||
+      [...document.querySelectorAll('button[aria-label="Retry"]')].find(visible);
+    if (!retry) throw new Error('หาปุ่ม Retry ไม่เจอ — กดลองใหม่ในการ์ดที่ขึ้น Failed เอง (ระบบยังรอรับวิดีโอ)');
+    retry.click();
+    log(done ? "🚀 ลองเจนใหม่แบบไม่มีเสียง" : "🚀 ลองเจนใหม่", "ok");
+  }
   async function waitVideo(job, before, beforeText) {
     log("⏳ รอ Flow เจนวิดีโอ (ปกติ 1–3 นาที)…");
     const end = Date.now() + 15 * 60e3;
+    let retried = false;
     while (Date.now() < end) {
       await sleep(3000);
       const now = txt(document.body);
+      const audioTile = !retried && [...document.querySelectorAll("flow-grid-tile-container, [role=group]")].find(t => visible(t) && /Audio generation failed/i.test(txt(t)));
+      if (audioTile) { retried = true; await silentRetry(audioTile); beforeText = txt(document.body); continue; }
       const cnt = (t) => (t.match(new RegExp(FAIL_RE.source, "gi")) || []).length;
       if (cnt(now) > cnt(beforeText)) throw new Error(`Flow แจ้งว่า "${now.match(FAIL_RE)[0]}" — ลองเปลี่ยนคำสั่ง/รูป หรือรอเครดิตพรุ่งนี้`);
       const v = [...document.querySelectorAll("video")].find(x => { const s = vidSrc(x); return s && !before.has(s); });
