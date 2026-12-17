@@ -46,19 +46,29 @@
     return new File([arr], img.name, { type: img.type || head.slice(5, head.indexOf(";")) });
   }
 
+  // The 2026 home page has its own prompt box, so "a prompt box" no longer means "inside a project"
+  const inProject = () => /\/project\//.test(location.pathname);
   async function openProject() {
-    if (promptBox()) return;
-    const btn = await waitFor(() => byText("button", /New project|โปรเจกต์ใหม่/i) || document.querySelector('button[aria-label*="New project" i]'), 25000);
-    if (!btn) throw new Error('หาปุ่ม "New project" ไม่เจอ (ล็อกอิน Google ใน Flow แล้วหรือยัง?)');
-    btn.click();
-    log("สร้างโปรเจกต์ใหม่…");
-    if (!(await waitFor(promptBox, 30000))) throw new Error("เปิดโปรเจกต์ใหม่ไม่สำเร็จ");
-    await sleep(1500);
+    if (inProject() && promptBox()) return;
+    await waitFor(() => promptBox() || byText("button, a, [role=button]", /New project|โปรเจกต์ใหม่/i), 25000);
+    const btn = await waitFor(() => byText("button, a, [role=button]", /^\W*(add_2|add)?\s*(New project|โปรเจกต์ใหม่)$/i) || byText("button, a, [role=button]", /New project|โปรเจกต์ใหม่/i) ||
+      document.querySelector('[aria-label*="New project" i]'), 6000);
+    if (btn) {
+      btn.click();
+      log("สร้างโปรเจกต์ใหม่…");
+      await waitFor(() => inProject() && promptBox(), 30000);
+      await sleep(1500);
+    } else if (promptBox()) log("ใช้ช่องสร้างงานในหน้าแรกของ Flow");
+    else throw new Error('หาปุ่ม "New project" ไม่เจอ (ล็อกอิน Google ใน Flow แล้วหรือยัง?)');
   }
   const MODELS = { "veo-lite": { name: /Veo 3\.1\s*-?\s*Lite|Veo.*Lite/i, label: "Veo 3.1 Lite" }, "veo-fast": { name: /Veo.*Fast/i, label: "Veo Fast" } };
+  const CHOICE = 'button, [role="radio"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="button"]';
+  const choice = (re) => [...document.querySelectorAll(CHOICE)].find(x => visible(x) && re.test(txt(x).replace(/\s*(info|arrow_drop_down|expand_more|check)$/i, "")));
+  const isOn = (b) => b.getAttribute("aria-checked") === "true" || b.getAttribute("aria-selected") === "true" || b.getAttribute("aria-pressed") === "true" || b.getAttribute("data-state") === "active";
   async function chooseModel(model) {
     const m = MODELS[model] || MODELS["veo-lite"];
-    const btn = document.querySelector('[aria-label="Select model family"]');
+    const btn = document.querySelector('[aria-label="Select model family"]') ||
+      [...document.querySelectorAll('button, [role="button"], [role="combobox"]')].find(b => visible(b) && /Veo|Omni|Nano Banana|Imagen/i.test(txt(b)) && txt(b).length < 40);
     if (!btn) return log("⚠️ หาตัวเลือกโมเดลไม่เจอ — ตรวจโมเดลเองก่อนเจน", "err");
     if (m.name.test(txt(btn))) return;
     btn.click();
@@ -71,12 +81,20 @@
     if (!trigger) return log("⚠️ หาปุ่มตั้งค่าไม่เจอ — ตรวจเองว่าเป็น Video · 9:16", "err");
     trigger.click();
     await sleep(800);
+    // Video tab first (the model list depends on it), then the model, then aspect (now a dropdown), mode, x1
+    const vid = choice(/^\S*\s*Video$/i);
+    if (vid && !isOn(vid)) { vid.click(); await sleep(900); }
     await chooseModel(job.model);
-    const want = [/^\S*\s*Video$/i, job.mode === "frames" ? /Frames$/i : /Ingredients$/i, /9:16$/, /^x1$/i];
-    for (const re of want) {
-      const b = [...document.querySelectorAll('button[role="radio"]')].find(x => visible(x) && re.test(txt(x)));
-      if (!b) { log(`⚠️ ไม่พบตัวเลือก ${re.source}`, "err"); continue; }
-      if (b.getAttribute("aria-checked") !== "true") { b.click(); await sleep(500); }
+    const r916 = choice(/^\S*\s*9:16$/);
+    if (r916) { if (!isOn(r916)) { r916.click(); await sleep(500); } }
+    else {
+      const dd = choice(/^\S*\s*(16:9|1:1|4:3|3:4|21:9)$/);
+      if (dd) { dd.click(); const o = await waitFor(() => choice(/^\S*\s*9:16$/), 3000); if (o) { o.click(); await sleep(600); } else { esc(); log("⚠️ ตั้ง 9:16 ไม่ได้ — ตั้งเองก่อนเจน", "err"); } }
+    }
+    for (const re of [job.mode === "frames" ? /Frames$/i : /Ingredients$/i, /^x1$/i]) {
+      const b = choice(re);
+      if (!b) { if (!/Ingredients|Frames/.test(re.source)) log(`⚠️ ไม่พบตัวเลือก ${re.source}`, "err"); continue; }
+      if (!isOn(b)) { b.click(); await sleep(500); }
     }
     const credits = (txt(document.body).match(/Generating will use (\d+) credits/i) || [])[1];
     if (credits) log(`เจน 1 คลิปใช้ ${credits} เครดิต`);
@@ -84,7 +102,11 @@
     trigger.click();
     await sleep(500); esc(); await sleep(400);
   }
-  let pickerOpener = () => document.querySelector('[aria-label="Add ingredients to the prompt box"]');
+  // the "+" beside the prompt box (aria-label changed in the 2026 redesign → also any small add button in the composer)
+  const plusButton = () => document.querySelector('[aria-label="Add ingredients to the prompt box"]') ||
+    [...document.querySelectorAll('[aria-label]')].find(b => visible(b) && /add.*(ingredient|media|image|asset)|upload|attach|เพิ่ม(รูป|สื่อ)/i.test(b.getAttribute("aria-label"))) ||
+    [...composer().querySelectorAll("button")].find(b => visible(b) && /^(add|add_2|\+)$/i.test(txt(b)));
+  let pickerOpener = plusButton;
   async function openPicker() {
     if (pickerOpen()) return true;
     const add = pickerOpener();
@@ -94,7 +116,8 @@
   }
   function composer() {
     let c = promptBox();
-    for (let i = 0; i < 8 && c && !c.querySelector('[aria-label="Start generation"]'); i++) c = c.parentElement;
+    const hasGo = !!document.querySelector('[aria-label="Start generation"]');
+    for (let i = 0; i < 8 && c && (hasGo ? !c.querySelector('[aria-label="Start generation"]') : c.querySelectorAll("button").length < 2); i++) c = c.parentElement;
     return c || document.body;
   }
   const startTrigger = () => [...composer().querySelectorAll(".frame-trigger")].filter(visible)[0] || null;
@@ -153,7 +176,7 @@
     const b = [...document.querySelectorAll('button[role="radio"]')].find(x => visible(x) && /Ingredients$/i.test(txt(x)));
     if (b && b.getAttribute("aria-checked") !== "true") { b.click(); await sleep(500); }
     trigger?.click(); await sleep(400); esc();
-    pickerOpener = () => document.querySelector('[aria-label="Add ingredients to the prompt box"]');
+    pickerOpener = plusButton;
   }
   async function addIngredients(images) {
     let added = 0;
@@ -247,10 +270,41 @@
       else log('พร้อมแล้ว — ตรวจรูป + prompt แล้วกด → (Start generation) เอง ระบบรอรับวิดีโอให้', "ok");
       await sendVideo(job, await waitVideo(job, before, beforeText));
     } catch (e) {
-      log("❌ " + e.message, "err");
+      log("❌ " + e.message + " (เก็บข้อมูลหน้าไว้ที่ Downloads/AutoPostClips/flow-debug แล้ว)", "err");
+      saveSnap("error");
       chrome.runtime.sendMessage({ cmd: "flowVideo", jobId: job.id, error: e.message }).catch(() => {});
     } finally { document.documentElement.dataset.apBlockFile = "0"; }
   }
+  // 🐞 page snapshot for fixing this script when Flow changes: every visible control (tag, role, aria-label, text,
+  // state, rect) → background saves Downloads/AutoPostClips/flow-debug/<time>-<tag>.json
+  function snapshot(tag) {
+    const out = [];
+    const sel = 'button, a, input, textarea, select, [role], [aria-label], [contenteditable="true"], video, img';
+    for (const el of document.querySelectorAll(sel)) {
+      if (!visible(el) || out.length > 600) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      out.push({ tag: el.tagName.toLowerCase(), role: el.getAttribute("role") || "", aria: el.getAttribute("aria-label") || "",
+        text: txt(el).slice(0, 70), type: el.type || "", ce: el.isContentEditable || undefined,
+        state: ["aria-checked", "aria-selected", "aria-expanded", "aria-pressed", "aria-haspopup", "disabled", "data-state"].map(a => el.hasAttribute(a) ? a.replace("aria-", "") + "=" + el.getAttribute(a) : "").filter(Boolean).join(" ") || undefined,
+        cls: String(el.className?.baseVal ?? el.className ?? "").split(/\s+/).slice(0, 3).join(" "), src: (el.currentSrc || el.src || "").slice(0, 90) || undefined,
+        r: [r.x, r.y, r.width, r.height].map(Math.round) });
+    }
+    return { tag, url: location.href, at: new Date().toISOString(), w: innerWidth, h: innerHeight, n: out.length, els: out };
+  }
+  const saveSnap = (tag) => chrome.runtime.sendMessage({ cmd: "flowDebug", tag, json: JSON.stringify(snapshot(tag)) }).catch(() => {});
+  function addDebugButton() {
+    if (document.getElementById("apFlowDbg")) return;
+    const b = document.createElement("button");
+    b.id = "apFlowDbg"; b.textContent = "🐞 เก็บข้อมูลหน้า Flow"; let n = 0;
+    Object.assign(b.style, { position: "fixed", right: "16px", bottom: "16px", zIndex: 2147483646, background: "#334155", color: "#fff", border: "0",
+      borderRadius: "18px", padding: "8px 14px", font: "600 12px sans-serif", cursor: "pointer", opacity: ".9" });
+    b.title = "บันทึกโครงหน้าจอ Flow ตอนนี้ (ไม่มีรหัสผ่าน/คุกกี้) ไว้ที่ Downloads/AutoPostClips/flow-debug ให้ผู้ช่วยแก้ระบบ";
+    b.onclick = async () => { n++; await saveSnap("manual" + n); b.textContent = `✅ เก็บแล้ว ${n} ครั้ง`; setTimeout(() => (b.textContent = "🐞 เก็บข้อมูลหน้า Flow"), 2500); };
+    document.body.appendChild(b);
+  }
+  setInterval(addDebugButton, 2000);
+
   // manual fallback: a button that sends the video playing on screen to the product of the last job
   function addButton() {
     if (document.getElementById("apToClip") || !/\/project\//.test(location.pathname)) return;

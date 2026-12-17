@@ -486,6 +486,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       }
       case "flowSend": return flowSend(msg, sender);
       case "flowVideo": return flowVideo(msg, sender);
+      case "flowDebug": {
+        const name = `AutoPostClips/flow-debug/${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}-${String(msg.tag || "x").replace(/\W/g, "")}.json`;
+        await chrome.downloads.download({ url: "data:application/json;charset=utf-8," + encodeURIComponent(msg.json), filename: name, conflictAction: "uniquify" });
+        return { ok: true, name };
+      }
       case "openClip": return chrome.tabs.create({ url: "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "") }).then(() => ({ ok: true }));
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
