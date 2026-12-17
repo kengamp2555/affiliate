@@ -148,6 +148,9 @@ ${opts.extra ? "หมายเหตุจากผู้ใช้: " + opts.ex
 - ห้ามบอกว่าในราคานี้ได้/แถม/รวม แบตเตอรี่ ที่ชาร์จ หรืออุปกรณ์เสริม เว้นแต่ชื่อสินค้าหรือชื่อตัวเลือกบอกชัดว่าราคานั้นรวมอยู่ — รูปสินค้ามักโชว์ของในชุดที่แพงกว่า อย่าเชื่อรูป
 - ${pf.bareOpt ? 'ถ้าพูดราคาเริ่มต้น ให้บอกว่า "เฉพาะตัวเครื่อง" และบอกว่ามีแบบครบชุดให้เลือก' : "ถ้ามีหลายตัวเลือก บอกได้ว่ามีหลายแบบให้เลือก"}
 ${promoBlock}
+${opts.presenter ? `ในคลิปมีช็อตคนนำเสนอสินค้าที่สร้างด้วย AI (ไม่ใช่ลูกค้าจริง):
+- ห้ามพูดว่าเป็นลูกค้า ห้ามพูดว่า "ใช้เองมา" "ซื้อมาใช้แล้ว" หรือเล่าประสบการณ์ใช้จริง ให้พูดแบบผู้นำเสนอแนะนำสินค้า
+- ฉากแรกพูดคู่กับภาพคนถือสินค้า ให้เป็นประโยคชวนดู` : ""}
 ตอบเป็น JSON เท่านั้น: {"hook":"...","scenes":[{"text":"...","say":"..."}],"cta":"...","caption":"..."}`;
   const parts = [{ text: prompt }];
   if (opts.useImage !== false && product.images?.[0]) {
@@ -166,6 +169,47 @@ ${promoBlock}
       caption: String(o.caption || "").trim()
     }
   };
+}
+
+// ---------- 🧑 prompts for Google Flow (Veo): a presenter with the product ----------
+// The owner pastes them into labs.google/flow with the cover photo as the reference image (free daily credits).
+const FLOW_WHO = {
+  woman: "a friendly Thai woman in her late 20s with a natural look, casual neat outfit",
+  man: "a friendly Thai man in his late 20s, casual neat outfit",
+  hands: "only a person's hands (no face visible)"
+};
+const FLOW_RULES = "The product must look exactly like the reference image: same shape, size, colours, buttons and printed labels. Do not add, change or invent any logo, brand name or text. Vertical 9:16 smartphone video, about 8 seconds, natural daylight, realistic, handheld UGC style with gentle camera movement. No on-screen text, no subtitles, no captions, no watermark. No dialogue and no voice-over; soft ambient sound only.";
+function templateFlowPrompts(product, who = "woman") {
+  const what = "the product shown in the reference image";
+  const w = FLOW_WHO[who] || FLOW_WHO.woman;
+  return [
+    { name: "ถือโชว์หน้ากล้อง", prompt: `${who === "hands" ? "Close-up: " + w : w + ","} in a bright, tidy modern Thai home, holds ${what} toward the camera with both hands, ${who === "hands" ? "turns it slowly to show the front and the sides" : "smiles, nods and slowly turns it to show the front and the sides"}. ${FLOW_RULES}` },
+    { name: "วางบนโต๊ะ (มือ)", prompt: `Close-up on a clean wooden table: ${FLOW_WHO.hands} place ${what} down, then point at its main parts one by one. Slow push-in camera. ${FLOW_RULES}` }
+  ];
+}
+async function writeFlowPrompts(product, opts = {}) {
+  const who = opts.who || "woman";
+  const prompt = `You write prompts for Google Flow (Veo text/image-to-video). The user will attach the product photo (given here) as the reference image.
+Product title (Thai): ${product.title}
+Details: ${(product.desc || "").slice(0, 800)}
+Presenter: ${FLOW_WHO[who] || FLOW_WHO.woman}
+Write 3 short English prompts (each 50-90 words), each one ~8 second shot for a vertical selling clip:
+1) the presenter holds the product toward the camera and shows it, setting that fits who uses this product in Thailand
+2) the presenter uses / demonstrates the product the normal way it is used (only what the title and photo clearly show; no exaggerated results, no before/after claims)
+3) a close-up of hands showing the product's details
+Describe the product briefly by what is visible in the photo (shape, colour), not by brand.
+End EVERY prompt with exactly this sentence block: "${FLOW_RULES}"
+Also give a short Thai name for each shot.
+Answer JSON only: {"prompts":[{"name":"...","prompt":"..."}]}`;
+  const parts = [{ text: prompt }];
+  if (product.images?.[0]) { const img = await imageToInline(product.images[0]); if (img) parts.push(img); }
+  const g = await geminiGenerate(parts, { temperature: 0.8, responseMimeType: "application/json" });
+  if (g.error) return g;
+  const o = geminiJSONText(g.json);
+  const list = (o?.prompts || []).map(x => ({ name: String(x.name || "").trim() || "ช็อต", prompt: String(x.prompt || "").trim() })).filter(x => x.prompt.length > 40);
+  if (!list.length) return { error: "อ่านคำสั่งจาก AI ไม่ได้" };
+  for (const x of list) if (!x.prompt.includes("No on-screen text")) x.prompt += " " + FLOW_RULES;
+  return { prompts: list };
 }
 
 // No-AI script from the product data

@@ -26,3 +26,11 @@ body { font-size: 14px; }
 .song { display: inline-flex; align-items: center; gap: 4px; background: #f4f3fb; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; max-width: 100%; }
 .song .x { border: 0; background: transparent; padding: 0 6px; cursor: pointer; color: #999; }
 .song .x:hover { color: #d33; }
+/* 🧑 Google Flow presenter clips */
+.steps { margin: 4px 0 6px; padding-left: 20px; }
+.steps li { margin: 2px 0; }
+.fp { border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 6px; }
+.fp textarea { min-height: 84px; font-size: 12px; }
+#flowCard.drop { outline: 3px dashed var(--pri); outline-offset: 2px; }
+.song.off { opacity: .5; }
+.song .t { cursor: pointer; }

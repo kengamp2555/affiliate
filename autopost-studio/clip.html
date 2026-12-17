@@ -38,6 +38,29 @@
       </div>
     </div>
 
+    <div class="card" id="flowCard">
+      <div class="row between"><b>🧑 คนนำเสนอสินค้า (คลิป AI จาก Google Flow)</b><span class="muted small">ฟรี 50 เครดิต/วัน ≈ 5 คลิป (Veo Lite)</span></div>
+      <ol class="steps muted small">
+        <li>กด ✍️ ให้ AI เขียนคำสั่ง และ 💾 บันทึกรูปปก</li>
+        <li>กด 🌐 เปิด Google Flow → สร้างโปรเจกต์ → เลือกแบบที่ใส่รูปได้ (Frames / Ingredients to Video) → ใส่รูปปก → ตั้ง <b>แนวตั้ง 9:16</b> + รุ่น <b>Veo Lite</b> (ประหยัดเครดิต) → วางคำสั่ง (📋) → สร้าง</li>
+        <li>ได้คลิปที่สินค้าหน้าตาเหมือนจริง → ดาวน์โหลด → กด ➕ ใส่คลิปจาก Flow (หรือลากไฟล์มาวางที่กล่องนี้) — ระบบจำคลิปไว้กับสินค้านี้ ใช้ตอน ⚡ อัตโนมัติด้วย</li>
+      </ol>
+      <div class="row" style="flex-wrap:wrap">
+        <select id="flowWho" style="width:auto"><option value="woman">ผู้หญิง</option><option value="man">ผู้ชาย</option><option value="hands">เห็นแค่มือ</option></select>
+        <button id="flowWrite" class="sm">✍️ AI เขียนคำสั่ง</button>
+        <button id="flowCover" class="sm" title="บันทึกรูปปกไว้ที่ Downloads/AutoPostClips/flow แล้วคัดลอกรูปไว้ด้วย">💾 บันทึกรูปปก</button>
+        <button id="flowOpen" class="sm">🌐 เปิด Google Flow</button>
+      </div>
+      <div id="flowPrompts"></div>
+      <div class="row" style="flex-wrap:wrap">
+        <label class="sm btnlike">➕ ใส่คลิปจาก Flow<input type="file" id="flowFile" accept="video/*" multiple hidden></label>
+        <div class="grow"><label>ใส่คลิปคนตรงไหน</label>
+          <select id="flowPlace"><option value="first">ฉากเปิด (hook)</option><option value="ends">ฉากเปิด + ฉากก่อนจบ</option><option value="mix">สลับกับรูปสินค้า</option></select></div>
+      </div>
+      <div id="flowList" class="songs"></div>
+      <div class="muted small">⚠️ เป็นเนื้อหาที่สร้างด้วย AI: โพสต์ Facebook ให้ติ๊ก "ป้ายกำกับ AI" เอง (Shopee ระบบติ๊กให้) • ดูก่อนใช้ทุกครั้ง AI อาจวาดสินค้าเพี้ยน (โลโก้/ปุ่ม/ตัวหนังสือ) • สคริปต์จะไม่อ้างว่าเป็นลูกค้าใช้จริง</div>
+    </div>
+
     <div class="card">
       <b>📝 สคริปต์</b>
       <div class="row">

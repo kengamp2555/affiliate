@@ -262,6 +262,121 @@ for (const id of ["imgMode", "imgCount"]) $(id).addEventListener("change", async
   if (id === "imgMode" && P) await loadMedia(P);   // manual mode shows every grabbed photo again
 });
 
+// ---------- 🧑 presenter clips made in Google Flow (kept per product in IndexedDB "autopost-flow") ----------
+let flowVids = [];   // [{id, name, el, src, on, full}] of the current product
+let flowPrompts = [];
+function flowDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("autopost-flow", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("vids", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function flowTx(mode, fn) {
+  const db = await flowDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("vids", mode);
+    const out = fn(tx.objectStore("vids"));
+    tx.oncomplete = () => { db.close(); resolve(out?.result); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function videoEl(blob) {
+  const el = document.createElement("video");
+  el.src = URL.createObjectURL(blob); el.muted = true; el.playsInline = true; el.loop = true; el.preload = "auto";
+  await new Promise(r => { el.onloadeddata = r; el.onerror = r; setTimeout(r, 8000); });
+  return el.videoWidth ? el : null;
+}
+async function loadFlowVids(pid) {
+  for (const v of flowVids) URL.revokeObjectURL(v.src);
+  flowVids = [];
+  const all = ((await flowTx("readonly", st => st.getAll()).catch(() => [])) || []).filter(r => r.pid === pid).sort((a, b) => a.at - b.at);
+  for (const r of all) {
+    const el = await videoEl(r.blob);
+    if (el) flowVids.push({ id: r.id, name: r.name, el, src: el.src, on: r.on !== false, full: el.videoHeight >= el.videoWidth, kind: "video", flow: true });
+  }
+  renderFlow();
+}
+function renderFlow() {
+  $("flowList").innerHTML = flowVids.map((v, i) => `<span class="song ${v.on ? "" : "off"}" data-i="${i}"><span class="t" title="คลิกเพื่อเปิด/ปิดการใช้คลิปนี้">${v.on ? "✅" : "⬜"} 🧑 ${esc(v.name.slice(0, 28))}${v.full ? "" : " ⚠️แนวนอน"} (${v.el.duration ? v.el.duration.toFixed(0) + " วิ" : ""})</span><button class="x" data-del="${i}" title="ลบคลิปนี้">✕</button></span>`).join("")
+    || `<span class="muted small">ยังไม่มีคลิปคนสำหรับสินค้านี้</span>`;
+  $("flowPrompts").innerHTML = flowPrompts.map((x, i) => `<div class="fp"><div class="row between"><b class="small">${i + 1}. ${esc(x.name)}</b><button class="sm" data-copy="${i}">📋 คัดลอก</button></div><textarea data-p="${i}">${esc(x.prompt)}</textarea></div>`).join("");
+  drawFrame(0.6);
+}
+async function addFlowFiles(files) {
+  if (!P) return;
+  let n = 0, bad = 0;
+  for (const f of files) {
+    if (!f.type.startsWith("video/")) { bad++; continue; }
+    const el = await videoEl(f);
+    if (!el) { bad++; continue; }
+    URL.revokeObjectURL(el.src);
+    const rec = { id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: P.id, name: f.name, blob: f, on: true, at: Date.now() };
+    await flowTx("readwrite", st => st.put(rec));
+    n++;
+  }
+  // keep the store small: the newest 60 clips
+  const all = (await flowTx("readonly", st => st.getAll())) || [];
+  for (const r of all.sort((a, b) => b.at - a.at).slice(60)) await flowTx("readwrite", st => st.delete(r.id));
+  await loadFlowVids(P.id);
+  const land = flowVids.some(v => !v.full);
+  msg(n ? `ใส่คลิปคนแล้ว ${n} คลิป — กด ▶️ ดูตัวอย่าง${land ? " • ⚠️ มีคลิปแนวนอน จะถูกครอปเป็นกรอบสี่เหลี่ยม (ใน Flow ตั้ง 9:16 จะเต็มจอ)" : ""}${bad ? ` • ข้ามไฟล์ที่ไม่ใช่วิดีโอ ${bad} ไฟล์` : ""}` : "ไม่มีไฟล์วิดีโอที่ใช้ได้", n ? "ok" : "err");
+}
+$("flowFile").addEventListener("change", async (e) => { await addFlowFiles([...e.target.files]); e.target.value = ""; });
+$("flowCard").addEventListener("dragover", (e) => { e.preventDefault(); $("flowCard").classList.add("drop"); });
+$("flowCard").addEventListener("dragleave", () => $("flowCard").classList.remove("drop"));
+$("flowCard").addEventListener("drop", (e) => { e.preventDefault(); $("flowCard").classList.remove("drop"); addFlowFiles([...e.dataTransfer.files]); });
+$("flowList").addEventListener("click", async (e) => {
+  const d = e.target.closest("[data-del]"), t = e.target.closest("[data-i]");
+  if (d) {
+    const v = flowVids[+d.dataset.del];
+    if (!confirm(`ลบคลิปคน "${v.name}" ออกจากสินค้านี้?`)) return;
+    await flowTx("readwrite", st => st.delete(v.id));
+    return loadFlowVids(P.id);
+  }
+  if (!t) return;
+  const v = flowVids[+t.dataset.i];
+  v.on = !v.on;
+  const rec = await flowTx("readonly", st => st.get(v.id));
+  if (rec) await flowTx("readwrite", st => st.put({ ...rec, on: v.on }));
+  renderFlow();
+});
+$("flowPrompts").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  const ta = $("flowPrompts").querySelector(`[data-p="${b.dataset.copy}"]`);
+  await navigator.clipboard.writeText(ta.value).then(() => { b.textContent = "✅ คัดลอกแล้ว"; setTimeout(() => b.textContent = "📋 คัดลอก", 1500); })
+    .catch(() => { ta.select(); msg("คัดลอกอัตโนมัติไม่ได้ — กด Cmd+C เอง", "err"); });
+});
+$("flowPrompts").addEventListener("input", (e) => { const i = e.target.dataset.p; if (i != null) flowPrompts[+i].prompt = e.target.value; });
+$("flowWrite").addEventListener("click", async () => {
+  if (!P) return;
+  $("flowWrite").disabled = true; msg("✍️ AI กำลังเขียนคำสั่งสำหรับ Google Flow…");
+  const r = await writeFlowPrompts(P, { who: $("flowWho").value });
+  $("flowWrite").disabled = false;
+  flowPrompts = r.error ? templateFlowPrompts(P, $("flowWho").value) : r.prompts;
+  renderFlow();
+  msg(r.error ? `ใช้คำสั่งแม่แบบแทน (AI ใช้ไม่ได้: ${r.error})` : "ได้คำสั่งแล้ว กด 📋 คัดลอก แล้วไปวางใน Google Flow (แก้ข้อความได้)", r.error ? "err" : "ok");
+});
+$("flowCover").addEventListener("click", async () => {
+  const cover = media.find(m => m.kind === "img" && m.on) || media.find(m => m.kind === "img");
+  if (!P || !cover) return msg("ไม่มีรูปปก — กด 📥 ดึงรูปจากหน้าสินค้าก่อน", "err");
+  const b = cover.bmp, r = Math.min(1, 1536 / Math.max(b.width, b.height));
+  const c = new OffscreenCanvas(Math.round(b.width * r), Math.round(b.height * r));
+  c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+  const blob = await c.convertToBlob({ type: "image/png" });
+  const url = URL.createObjectURL(blob);
+  let copied = false;
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); copied = true; } catch (e) {}
+  try {
+    const f = await saveFile(url, `AutoPostClips/flow/${safeName(P.title)}.png`, `AutoPostClips/flow/cover-${P.id}.png`);
+    msg(`💾 บันทึกรูปปกแล้ว: Downloads/${f}${copied ? " (คัดลอกรูปไว้แล้วด้วย วาง Cmd+V ใน Flow ได้)" : ""}`, "ok");
+  } catch (e) { msg("บันทึกรูปไม่ได้: " + e.message, "err"); }
+  setTimeout(() => URL.revokeObjectURL(url), 60e3);
+});
+$("flowOpen").addEventListener("click", () => window.open("https://labs.google/flow", "_blank"));
+
 // ---------- script editor ----------
 function renderScript() {
   $("hook").value = S.hook;
@@ -369,7 +484,7 @@ async function aiScript() {
     msg("กำลังเช็กราคาและตัวเลือกจากหน้าสินค้า (กันพูดราคาผิด)…");
     await checkPrice(true);
   }
-  const r = await writeClipScript(P, { promo: promoOpts(), tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
+  const r = await writeClipScript(P, { promo: promoOpts(), tone: $("tone").value, seconds: +$("secs").value, extra: $("extra").value.trim(), presenter: flowVids.some(v => v.on), scenes: +$("secs").value >= 40 ? 7 : +$("secs").value <= 15 ? 4 : 5 });
   if (r.error) return r;
   S = r.script;
   renderScript();
@@ -531,7 +646,7 @@ function setSize() {
   if (cv.width !== W) { cv.width = W; cv.height = H; prepBgs(); }
 }
 $("res").addEventListener("change", () => { setSize(); drawFrame(0.6); });
-for (const id of ["theme", "showPrice", "showSold"]) $(id).addEventListener("change", () => drawFrame(0.6));
+for (const id of ["theme", "showPrice", "showSold", "flowPlace"]) $(id).addEventListener("change", () => drawFrame(0.6));
 
 function srcSize(src) { return src.videoWidth ? [src.videoWidth, src.videoHeight] : [src.width, src.height]; }
 function drawCover(x, src, dx, dy, dw, dh, scale, pan) {
@@ -583,7 +698,17 @@ const fmtSold = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + " �
 
 let TL = null;
 function activeMedia() { return media.filter(m => m.on); }
-function mediaFor(i) { const a = activeMedia(); return a.length ? a[i % a.length] : null; }
+// which picture / video a scene shows: 🧑 presenter clips (Google Flow) go where #flowPlace says, photos fill the rest
+function mediaFor(i) {
+  const a = activeMedia(), fv = flowVids.filter(v => v.on);
+  if (!fv.length) return a.length ? a[i % a.length] : null;
+  if (!a.length) return fv[i % fv.length];
+  const last = (TL?.scenes.length || 2) - 2, place = $("flowPlace").value;
+  if (place === "mix") return i % 2 ? a[((i - 1) / 2) % a.length] : fv[(i / 2) % fv.length];
+  if (i === 0) return fv[0];
+  if (place === "ends" && i === last && last >= 2) return fv[1 % fv.length];
+  return a[(i - 1) % a.length];
+}
 function mediaSrc(m) { return m.kind === "video" ? m.el : m.bmp; }
 
 function drawFrame(t) {
@@ -595,8 +720,9 @@ function drawFrame(t) {
   if (!running) TL = timeline(voiceCache.buf && voiceCache.key.startsWith(sayText() + "|") ? voiceCache.buf.duration : 0);
   const sc = TL.scenes.find(s => t >= s.t0 && t < s.t1) || TL.scenes[TL.scenes.length - 1];
   const lt = t - sc.t0, dur = sc.t1 - sc.t0, k = lt / dur;
-  const m = mediaFor(sc.end ? 0 : sc.i);
-  const prev = sc.i > 0 && !sc.end ? mediaFor(sc.i - 1) : null;
+  const m = sc.end ? (activeMedia()[0] || mediaFor(0)) : mediaFor(sc.i);
+  const prev0 = sc.i > 0 && !sc.end ? mediaFor(sc.i - 1) : null;
+  const prev = prev0?.full ? null : prev0;
 
   // background
   const g = cx.createLinearGradient(0, 0, 0, H);
@@ -604,6 +730,15 @@ function drawFrame(t) {
   cx.fillStyle = g; cx.fillRect(0, 0, W, H);
   if (m?.bg) { cx.globalAlpha = 0.9; cx.drawImage(m.bg, 0, 0, W, H); cx.globalAlpha = 1; }
 
+  // 🧑 portrait presenter clip: full screen, darkened top/bottom so the texts stay readable
+  if (!sc.end && m?.full) {
+    cx.save(); cx.globalAlpha = sc.i > 0 ? ease(Math.min(1, lt / 0.25)) : 1;
+    drawCover(cx, m.el, 0, 0, W, H, 1, 0);
+    const sh = cx.createLinearGradient(0, 0, 0, H);
+    sh.addColorStop(0, "#0008"); sh.addColorStop(0.22, "#0000"); sh.addColorStop(0.62, "#0000"); sh.addColorStop(1, "#000a");
+    cx.fillStyle = sh; cx.fillRect(0, 0, W, H);
+    cx.restore();
+  }
   // segmented progress bar
   const n = TL.scenes.length;
   for (let i = 0; i < n; i++) {
@@ -614,6 +749,7 @@ function drawFrame(t) {
   }
 
   if (sc.end) return drawEnd(t, lt, m, th, W, H, u);
+
 
   // main media frame with Ken Burns + crossfade/slide from previous scene
   const fx = 36 * u, fy = 250 * u, fw = W - 72 * u, fh = fw;
@@ -626,12 +762,14 @@ function drawFrame(t) {
     drawCover(cx, mediaSrc(mm), fx + dx, fy, fw, fh, scale, pan);
     cx.restore();
   };
-  cx.save(); cx.shadowColor = "#0008"; cx.shadowBlur = 40 * u; cx.fillStyle = "#0000";
-  cx.beginPath(); cx.roundRect(fx, fy, fw, fh, 28 * u); cx.fillStyle = "#fff"; cx.fill(); cx.restore();
   const dir = sc.i % 2 ? -1 : 1;
   const tr = Math.min(1, lt / 0.35);
-  if (prev && tr < 1) drawMedia(prev, 1.1, -dir * 0.4, 1, 0);
-  drawMedia(m, 1 + 0.1 * ease(k), dir * 0.4 * (k - 0.5), prev ? ease(tr) : 1, prev ? (1 - ease(tr)) * fw * 0.25 : 0);
+  if (!m?.full) {
+    cx.save(); cx.shadowColor = "#0008"; cx.shadowBlur = 40 * u; cx.fillStyle = "#0000";
+    cx.beginPath(); cx.roundRect(fx, fy, fw, fh, 28 * u); cx.fillStyle = "#fff"; cx.fill(); cx.restore();
+    if (prev && tr < 1) drawMedia(prev, 1.1, -dir * 0.4, 1, 0);
+    drawMedia(m, 1 + 0.1 * ease(k), dir * 0.4 * (k - 0.5), prev ? ease(tr) : 1, prev ? (1 - ease(tr)) * fw * 0.25 : 0);
+  }
 
   // hook (first scene) / site chip (others)
   if (sc.i === 0 && S.hook) {
@@ -705,7 +843,7 @@ function pickMime() {
 // Plays the clip on the canvas (and speakers); with record=true returns the recorded Blob.
 async function play(record) {
   if (!P) throw new Error("เลือกสินค้าก่อน");
-  if (!activeMedia().length) throw new Error("ไม่มีรูปในคลิป — กด 📥 ดึงรูปเพิ่ม หรือ ➕ เพิ่มรูปจากเครื่อง");
+  if (!activeMedia().length && !flowVids.some(v => v.on)) throw new Error("ไม่มีรูปในคลิป — กด 📥 ดึงรูปเพิ่ม หรือ ➕ เพิ่มรูปจากเครื่อง");
   msg($("voiceOn").checked ? "กำลังสร้างเสียงพากย์…" : "");
   const v = await getVoice();
   if (v.error) { msg(v.error + " — ทำคลิปแบบไม่มีเสียงพากย์แทน", "err"); }
@@ -756,7 +894,8 @@ async function play(record) {
       if (t >= TL.total) return resolve();
       // keep local video clips playing in their scene
       const sc = TL.scenes.find(s => t >= s.t0 && t < s.t1);
-      const m = sc && mediaFor(sc.end ? 0 : sc.i);
+      const m = sc && (sc.end ? null : mediaFor(sc.i));
+      if (!m?.el && curVid) { curVid.pause(); curVid = null; }
       if (m?.kind === "video" && curVid !== m.el) { curVid?.pause(); curVid = m.el; m.el.currentTime = 0; m.el.play().catch(() => {}); }
       drawFrame(Math.max(0, t));
       requestAnimationFrame(tick);
@@ -1022,14 +1161,15 @@ async function selectProduct(id) {
   renderScript();
   renderPriceInfo();
   renderLink();
-  if (P) await loadMedia(P);
+  flowPrompts = [];
+  if (P) { await loadMedia(P); await loadFlowVids(P.id); }
 }
 $("prod").addEventListener("change", () => selectProduct($("prod").value));
 
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");
