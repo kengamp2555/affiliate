@@ -1,5 +1,5 @@
 {
-  "version": "0.16.0",
+  "version": "0.16.1",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "➕ ปุ่ม \"เข้าคลัง\" ใต้ภาพสินค้าทุกการ์ดในหน้า Shopee Affiliate (ข้างปุ่ม เอา ลิงก์) กดแล้วเพิ่มเข้าคลังพร้อมลิงก์ทันที • สินค้าที่อยู่ในคลังแล้วปุ่มจะเป็นสีเขียว \"✓ ในคลัง\" • เอาปุ่ม ✅ 3. เอาที่ติ๊กเข้าคลัง ออกจากแผงแล้ว"
+  "notes": "📱 แก้โพสต์ Shopee Video ผ่าน iPhone ล้มตอนเปิดแอป (\"Application local.pid.0 is not running\") ที่เกิดจากรุ่น 0.14.2 — เปิดการเชื่อมต่อใหม่หลังส่งคลิปเข้าอัลบั้ม"
 }

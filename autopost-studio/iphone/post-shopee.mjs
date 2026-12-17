@@ -170,13 +170,14 @@ async function tapUntil(p, tap, expect, what, tries = 4) {
   throw new Error("เปิด " + what + " ไม่ได้ (ดูภาพ ~/AutoPostPhone/fail.png)");
 }
 async function shopee(p) {
-  const { width: W, height: H } = await p.size();
-  const sx = W / 393, sy = H / 852;                       // coordinates measured on a 393×852 screen
-  const at = (x, y) => p.tap(x * sx, y * sy);
-
   status("running", "เปิดแอป Shopee…");
   await p.terminate(SHOPEE); await humanPause(1000);
-  await p.activate(SHOPEE); await humanPause(1200);
+  await p.activate(SHOPEE).catch(async () => { await p.close(); await p.open(); await p.activate(SHOPEE); });
+  await humanPause(1200);
+  const size = await p.size().catch(async () => { await p.close(); await p.open(); return p.size(); });
+  const { width: W, height: H } = size;
+  const sx = W / 393, sy = H / 852;                       // coordinates measured on a 393×852 screen
+  const at = (x, y) => p.tap(x * sx, y * sy);
   const liveTab = await must(p, [lbl("Live & Video"), 'type == "XCUIElementTypeStaticText" AND label CONTAINS "Video" AND visible == 1'], "แท็บ Live & Video", 20000);
   await humanPause(800);
   // the app may still be starting up and ignore the first tap → tap until the create button shows
@@ -291,10 +292,13 @@ try {
   const base = tunnelIP ? `http://[${tunnelIP}]:8100` : "";
   const [src] = await Promise.all([encodeClip(job.file), wda(udid, base)]);
   const ip = tunnelIP || findPhone().tunnelIP;
-  p = await new WDA(`http://[${ip}]:8100`).open();
-  await waitUnlocked(p);
+  const w0 = await new WDA(`http://[${ip}]:8100`).open();
+  await waitUnlocked(w0);
+  await w0.close();
   status("running", "ส่งคลิปเข้าอัลบั้ม iPhone…");
   await dropClip(udid, src);
+  // a fresh session: one opened earlier stays bound to the app that was in front then (lock screen / old app)
+  p = await new WDA(`http://[${ip}]:8100`).open();
   const r = await shopee(p);
   status(r.state, r.msg, { product: r.product });
 } catch (e) {
