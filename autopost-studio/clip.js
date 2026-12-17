@@ -10,15 +10,47 @@ const THEMES = {
   shopee: { a: "#ee4d2d", b: "#ff7337", box: "#ee4d2d", hook: "#ffe14d", hookText: "#1f1d2b", bg1: "#2a0f08", bg2: "#5a1d0f" },
   pink:   { a: "#db2777", b: "#f472b6", box: "#db2777", hook: "#fff", hookText: "#9d174d", bg1: "#2b0a1c", bg2: "#5b1340" },
   dark:   { a: "#d4a017", b: "#f5c84c", box: "#111", hook: "#f5c84c", hookText: "#111", bg1: "#050505", bg2: "#2a2410" },
-  fresh:  { a: "#16a34a", b: "#4ade80", box: "#15803d", hook: "#fef08a", hookText: "#14532d", bg1: "#052e16", bg2: "#14532d" }
+  fresh:  { a: "#16a34a", b: "#4ade80", box: "#15803d", hook: "#fef08a", hookText: "#14532d", bg1: "#052e16", bg2: "#14532d" },
+  blue:   { name: "ฟ้าน้ำเงิน", a: "#2563eb", b: "#60a5fa", box: "#1d4ed8", hook: "#fde047", hookText: "#1e3a8a", bg1: "#020617", bg2: "#1e3a8a", sticker: "#fde047" },
+  purple: { name: "ม่วง", a: "#7c3aed", b: "#a78bfa", box: "#6d28d9", hook: "#f0abfc", hookText: "#3b0764", bg1: "#1e0b3a", bg2: "#4c1d95", sticker: "#fef08a" },
+  red:    { name: "แดงลดราคา", a: "#dc2626", b: "#f87171", box: "#b91c1c", hook: "#fde047", hookText: "#7f1d1d", bg1: "#1f0505", bg2: "#7f1d1d", sticker: "#fde047" },
+  teal:   { name: "เขียวมิ้นต์", a: "#0d9488", b: "#5eead4", box: "#0f766e", hook: "#fff", hookText: "#134e4a", bg1: "#042f2e", bg2: "#115e59", sticker: "#fef9c3" },
+  sunset: { name: "ส้มชมพู", a: "#f97316", b: "#ec4899", box: "#ea580c", hook: "#fff", hookText: "#9a3412", bg1: "#3b0a2a", bg2: "#9a3412", sticker: "#fff1a8" },
+  neon:   { name: "ดำนีออน", a: "#84cc16", b: "#bef264", box: "#111", hook: "#bef264", hookText: "#111", bg1: "#000", bg2: "#1a2e05", sticker: "#bef264" },
+  cream:  { name: "ครีมน้ำตาล", a: "#92400e", b: "#d97706", box: "#78350f", hook: "#fef3c7", hookText: "#78350f", bg1: "#1c1007", bg2: "#78350f", sticker: "#fef3c7" }
 };
+// 🎨 fonts bundled in fonts/ (SIL OFL); registered for every weight so canvas never fakes bold
+const FONTS = {
+  sys: { name: "ระบบ (สุขุมวิท)" },
+  kanit: { name: "Kanit", file: "Kanit-ExtraBold.ttf" }, prompt: { name: "Prompt", file: "Prompt-Bold.ttf" },
+  mitr: { name: "Mitr", file: "Mitr-SemiBold.ttf" }, chakra: { name: "Chakra Petch", file: "ChakraPetch-Bold.ttf" },
+  bai: { name: "Bai Jamjuree", file: "BaiJamjuree-Bold.ttf" }, mali: { name: "Mali (น่ารัก)", file: "Mali-Bold.ttf" },
+  itim: { name: "Itim (ลายมือ)", file: "Itim-Regular.ttf" }, sriracha: { name: "Sriracha (ลายมือ)", file: "Sriracha-Regular.ttf" }
+};
+const fontsReady = Promise.all(Object.entries(FONTS).filter(([, f]) => f.file).map(([k, f]) =>
+  new FontFace("AP-" + k, `url(fonts/${f.file})`, { weight: "100 900" }).load().then(ff => document.fonts.add(ff)).catch(() => {})));
+const STICKERS = { circle: "วงกลม", burst: "ดาวระเบิด", tag: "ป้ายแท็ก", ribbon: "ริบบิ้น" };
+const BOXES = { round: "มุมมน", pill: "แคปซูล", slant: "เอียง", outline: "ขอบสี", block: "เงาทึบ" };
+let FF = FONT, BOX = "round";      // font stack + text-box style of the frame being drawn
+// the clip's look: each "🎲" control picks once per product (kept in pick.look like the random voice)
+function look() {
+  const opts = { theme: Object.keys(THEMES), font: Object.keys(FONTS), sticker: Object.keys(STICKERS), box: Object.keys(BOXES) };
+  const L = {};
+  for (const [k, id] of [["theme", "theme"], ["font", "fontSel"], ["sticker", "stickerSel"], ["box", "boxSel"]]) {
+    let v = $(id)?.value || opts[k][0];
+    if (v === "random") { pick.look ||= {}; v = pick.look[k] ||= randOf(opts[k], lastPick.look?.[k]); }
+    L[k] = v;
+  }
+  return L;
+}
+const fontStack = (k) => FONTS[k]?.file ? `"AP-${k}",${FONT}` : FONT;
 
 let products = [];
 let P = null;              // current product
 let media = [];            // [{src, kind:"img"|"video", bmp|el, bg, on}]
 let S = { hook: "", scenes: [], cta: "กดตะกร้าเลย 🛒", caption: "" };
 let voiceCache = { key: "", buf: null };
-let pick = {}, lastPick = {};   // 🎲 random voice / style / song chosen for the current clip (kept for preview + record)
+var pick = {}, lastPick = {};   // 🎲 random voice / style / song chosen for the current clip (kept for preview + record)
 let songs = [];                  // music list: [{id, name}] (files in IndexedDB "autopost-music")
 const musicDecoded = new Map();
 let ac = null;
@@ -715,7 +747,9 @@ function setSize() {
   if (cv.width !== W) { cv.width = W; cv.height = H; prepBgs(); }
 }
 $("res").addEventListener("change", () => { setSize(); drawFrame(0.6); });
-for (const id of ["theme", "showPrice", "showSold", "flowPlace"]) $(id).addEventListener("change", () => drawFrame(0.6));
+for (const id of ["theme", "fontSel", "stickerSel", "boxSel", "showPrice", "showSold", "flowPlace"]) $(id).addEventListener("change", () => drawFrame(0.6));
+$("lookNew").addEventListener("click", () => { lastPick.look = { ...lastPick.look, ...pick.look }; delete pick.look; drawFrame(0.6); });
+fontsReady.then(() => { try { drawFrame(0.6); } catch (e) {} });
 
 function srcSize(src) { return src.videoWidth ? [src.videoWidth, src.videoHeight] : [src.width, src.height]; }
 function drawCover(x, src, dx, dy, dw, dh, scale, pan) {
@@ -744,7 +778,7 @@ function wrap(x, text, maxW) {
 function textBox(x, text, cxp, y, maxW, size, fg, bg, scale = 1, maxLines = 3) {
   if (!text) return 0;
   x.save();
-  x.font = `800 ${size}px ${FONT}`;
+  x.font = `800 ${size}px ${FF}`;
   let lines = wrap(x, text, maxW - size);
   if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] += "…"; }
   const lh = size * 1.3, pad = size * 0.45;
@@ -752,11 +786,16 @@ function textBox(x, text, cxp, y, maxW, size, fg, bg, scale = 1, maxLines = 3) {
   const h = lines.length * lh + pad * 1.4;
   x.translate(cxp, y + h / 2);
   x.scale(scale, scale);
-  x.fillStyle = bg;
-  x.shadowColor = "#0006"; x.shadowBlur = size * 0.4; x.shadowOffsetY = size * 0.1;
-  x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, size * 0.45); x.fill();
-  x.shadowColor = "transparent";
-  x.fillStyle = fg; x.textAlign = "center"; x.textBaseline = "middle";
+  const r = BOX === "pill" ? h / 2 : BOX === "block" || BOX === "slant" ? size * 0.15 : size * 0.45;
+  x.save();
+  if (BOX === "slant") x.transform(1, 0, -0.18, 1, 0, 0);
+  if (BOX === "block") { x.fillStyle = "#000c"; x.beginPath(); x.roundRect(-w / 2 + size * 0.16, -h / 2 + size * 0.16, w, h, r); x.fill(); }
+  else { x.shadowColor = "#0006"; x.shadowBlur = size * 0.4; x.shadowOffsetY = size * 0.1; }
+  x.fillStyle = BOX === "outline" ? "#000b" : bg;
+  x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, r); x.fill();
+  if (BOX === "outline") { x.shadowColor = "transparent"; x.strokeStyle = bg === "#0007" ? "#fff8" : bg; x.lineWidth = size * 0.12; x.stroke(); }
+  x.restore();
+  x.fillStyle = BOX === "outline" ? "#fff" : fg; x.textAlign = "center"; x.textBaseline = "middle";
   lines.forEach((l, i) => x.fillText(l, 0, -h / 2 + pad * 0.7 + lh * (i + 0.5)));
   x.restore();
   return h;
@@ -784,7 +823,9 @@ function drawFrame(t) {
   setSize();
   const { W, H } = dims();
   const u = W / 720;
-  const th = THEMES[$("theme").value] || THEMES.shopee;
+  const L = look();
+  const th = THEMES[L.theme] || THEMES.shopee;
+  FF = fontStack(L.font); BOX = L.box;
   TL ||= timeline(0);
   if (!running) TL = timeline(voiceCache.buf && voiceCache.key.startsWith(sayText() + "|") ? voiceCache.buf.duration : 0);
   const sc = TL.scenes.find(s => t >= s.t0 && t < s.t1) || TL.scenes[TL.scenes.length - 1];
@@ -846,7 +887,7 @@ function drawFrame(t) {
     textBox(cx, S.hook, W / 2, 70 * u, W - 60 * u, 54 * u, th.hookText, th.hook, hk, 2);
   } else {
     const label = "🛒 " + (P?.site || "Shopee");
-    cx.font = `700 ${28 * u}px ${FONT}`;
+    cx.font = `700 ${28 * u}px ${FF}`;
     const lw = cx.measureText(label).width + 36 * u;
     cx.fillStyle = th.a; cx.beginPath(); cx.roundRect((W - lw) / 2, 120 * u, lw, 52 * u, 26 * u); cx.fill();
     cx.fillStyle = "#fff"; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(label, W / 2, 146 * u);
@@ -859,19 +900,29 @@ function drawFrame(t) {
     cx.rotate(-0.2 + Math.sin(t * 4) * 0.05);
     const s = 1 + Math.sin(t * 6) * 0.03;
     cx.scale(s, s);
-    cx.fillStyle = "#ffe14d"; cx.strokeStyle = th.a; cx.lineWidth = 8 * u;
-    cx.beginPath(); cx.arc(0, 0, 96 * u, 0, Math.PI * 2); cx.fill(); cx.stroke();
+    cx.fillStyle = th.sticker || "#ffe14d"; cx.strokeStyle = th.a; cx.lineWidth = 8 * u;
+    cx.beginPath();
+    if (L.sticker === "burst") {
+      for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, r = (i % 2 ? 92 : 112) * u; cx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      cx.closePath();
+    } else if (L.sticker === "tag") cx.roundRect(-118 * u, -82 * u, 236 * u, 164 * u, 26 * u);
+    else if (L.sticker === "ribbon") {
+      const w = 104 * u, h = 72 * u, n = 20 * u;
+      cx.moveTo(-w - n, -h); cx.lineTo(w + n, -h); cx.lineTo(w, 0); cx.lineTo(w + n, h); cx.lineTo(-w - n, h); cx.lineTo(-w, 0); cx.closePath();
+    } else cx.arc(0, 0, 96 * u, 0, Math.PI * 2);
+    cx.fill(); cx.stroke();
+    if (L.sticker === "tag") { cx.fillStyle = th.a; cx.beginPath(); cx.arc(-94 * u, 0, 9 * u, 0, Math.PI * 2); cx.fill(); }
     cx.fillStyle = th.a; cx.textAlign = "center"; cx.textBaseline = "middle";
     const pf = priceFacts(P);
-    cx.font = `700 ${26 * u}px ${FONT}`; cx.fillText(pf.from ? "เริ่มต้น" : "ราคาเพียง", 0, -34 * u);
+    cx.font = `700 ${26 * u}px ${FF}`; cx.fillText(pf.from ? "เริ่มต้น" : "ราคาเพียง", 0, -34 * u);
     const pr = pf.short;
-    cx.font = `900 ${Math.min(58, 300 / glen(pr)) * u}px ${FONT}`; cx.fillText(pr, 0, 16 * u);
+    cx.font = `900 ${Math.min(58, 300 / glen(pr)) * u}px ${FF}`; cx.fillText(pr, 0, 16 * u);
     cx.restore();
   }
   // sold chip
   if ($("showSold").checked && P?.sold) {
     const label = `🔥 ขายแล้ว ${fmtSold(P.sold)}+ ชิ้น`;
-    cx.font = `700 ${28 * u}px ${FONT}`;
+    cx.font = `700 ${28 * u}px ${FF}`;
     const lw = cx.measureText(label).width + 32 * u;
     cx.fillStyle = "#000b"; cx.beginPath(); cx.roundRect(fx + 18 * u, fy + 18 * u, lw, 52 * u, 14 * u); cx.fill();
     cx.fillStyle = "#fff"; cx.textAlign = "left"; cx.textBaseline = "middle"; cx.fillText(label, fx + 34 * u, fy + 44 * u);
@@ -890,18 +941,18 @@ function drawEnd(t, lt, m, th, W, H, u) {
   const name = (P?.title || "").replace(/[\[【(（][^\]】)）]*[\]】)）]/g, " ").replace(/\s+/g, " ").trim();
   textBox(cx, name, W / 2, y0 + sz + 30 * u, W - 80 * u, 34 * u, "#fff", "#0007", 1, 2);
   if ($("showPrice").checked && P?.price) {
-    cx.font = `900 ${84 * u}px ${FONT}`; cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.font = `900 ${84 * u}px ${FF}`; cx.textAlign = "center"; cx.textBaseline = "middle";
     const pl = priceFacts(P).label;
-    cx.font = `900 ${Math.min(84, 1100 / glen(pl)) * u}px ${FONT}`;
+    cx.font = `900 ${Math.min(84, 1100 / glen(pl)) * u}px ${FF}`;
     cx.lineWidth = 10 * u; cx.strokeStyle = th.a; cx.strokeText(pl, W / 2, 900 * u);
     cx.fillStyle = "#ffe14d"; cx.fillText(pl, W / 2, 900 * u);
   }
   const pulse = 1 + Math.sin(lt * 7) * 0.05;
   textBox(cx, S.cta || "กดตะกร้าเลย 🛒", W / 2, 990 * u, W - 120 * u, 66 * u, "#fff", th.a, pop(lt) * pulse, 1);
   const bounce = Math.abs(Math.sin(lt * 5)) * 24 * u;
-  cx.font = `700 ${34 * u}px ${FONT}`; cx.fillStyle = "#fff"; cx.textAlign = "center";
+  cx.font = `700 ${34 * u}px ${FF}`; cx.fillStyle = "#fff"; cx.textAlign = "center";
   cx.fillText("ลิงก์อยู่ในตะกร้า / ใต้คลิป", W / 2, 1150 * u);
-  cx.font = `${64 * u}px ${FONT}`; cx.fillText("👇", W / 2, 1220 * u + bounce);
+  cx.font = `${64 * u}px ${FF}`; cx.fillText("👇", W / 2, 1220 * u + bounce);
 }
 
 // ---------- play / record ----------
@@ -929,7 +980,10 @@ async function play(record) {
   const m = await getMusic().catch(() => null);
   // say what the 🎲 picked
   const vc = voiceChoice();
+  await fontsReady;
+  const L = look();
   $("musicName").textContent = [
+    `🎨 ${THEMES[L.theme]?.name || $("theme").querySelector(`option[value="${L.theme}"]`)?.textContent || L.theme} • ${FONTS[L.font]?.name} • ป้าย${STICKERS[L.sticker]} • กล่อง${BOXES[L.box]}`,
     $("voiceOn").checked && v.buf ? `🎤 ${v.label || TTS_VOICES[vc.voice] || vc.voice} • ${[...$("vstyle").options].find(o => o.value === vc.style)?.textContent || ""}` : "",
     m ? `🎵 ${m.name}` : "",
     v.buf && v.notes?.length ? "⚠️ ใช้เสียงสำรองเพราะ: " + v.notes.join(" • ") : ""].filter(Boolean).join("   ");
@@ -1255,7 +1309,7 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "fontSel", "stickerSel", "boxSel", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");

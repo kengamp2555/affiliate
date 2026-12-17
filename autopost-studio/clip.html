@@ -149,10 +149,20 @@
       <b>🎨 หน้าตาคลิป</b>
       <div class="row">
         <div class="grow"><label>ธีมสี</label>
-          <select id="theme"><option value="shopee">ส้ม Shopee</option><option value="pink">ชมพู</option><option value="dark">ดำทอง</option><option value="fresh">เขียวสด</option></select></div>
+          <select id="theme"><option value="random">🎲 สุ่มทุกคลิป</option><option value="shopee">ส้ม Shopee</option><option value="pink">ชมพู</option><option value="dark">ดำทอง</option><option value="fresh">เขียวสด</option>
+            <option value="blue">ฟ้าน้ำเงิน</option><option value="purple">ม่วง</option><option value="red">แดงลดราคา</option><option value="teal">เขียวมิ้นต์</option><option value="sunset">ส้มชมพู</option><option value="neon">ดำนีออน</option><option value="cream">ครีมน้ำตาล</option></select></div>
         <div class="grow"><label>ความละเอียด</label>
           <select id="res"><option value="720">720×1280 (เร็ว)</option><option value="1080">1080×1920 (ชัด)</option></select></div>
       </div>
+      <div class="row">
+        <div class="grow"><label>ฟอนต์</label>
+          <select id="fontSel"><option value="random">🎲 สุ่ม</option><option value="sys">ระบบ (สุขุมวิท)</option><option value="kanit">Kanit</option><option value="prompt">Prompt</option><option value="mitr">Mitr</option><option value="chakra">Chakra Petch</option><option value="bai">Bai Jamjuree</option><option value="mali">Mali (น่ารัก)</option><option value="itim">Itim (ลายมือ)</option><option value="sriracha">Sriracha (ลายมือ)</option></select></div>
+        <div class="grow"><label>ป้ายราคา</label>
+          <select id="stickerSel"><option value="random">🎲 สุ่ม</option><option value="circle">วงกลม</option><option value="burst">ดาวระเบิด</option><option value="tag">ป้ายแท็ก</option><option value="ribbon">ริบบิ้น</option></select></div>
+        <div class="grow"><label>กล่องข้อความ</label>
+          <select id="boxSel"><option value="random">🎲 สุ่ม</option><option value="round">มุมมน</option><option value="pill">แคปซูล</option><option value="slant">เอียง</option><option value="outline">ขอบสี</option><option value="block">เงาทึบ</option></select></div>
+      </div>
+      <button id="lookNew" class="sm" title="สุ่มชุดใหม่ (เฉพาะช่องที่ตั้งเป็น 🎲)">🎲 สุ่มหน้าตาใหม่</button>
       <label class="check"><input type="checkbox" id="showPrice" checked> แสดงป้ายราคา</label>
       <label class="check"><input type="checkbox" id="showSold" checked> แสดงยอดขาย</label>
     </div>
