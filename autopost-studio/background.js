@@ -511,7 +511,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await chrome.downloads.download({ url: "data:application/json;charset=utf-8," + encodeURIComponent(msg.json), filename: name, conflictAction: "uniquify" });
         return { ok: true, name };
       }
-      case "openClip": return chrome.tabs.create({ url: "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "") }).then(() => ({ ok: true }));
+      case "openClip": {
+        // bring back a clip tab already showing the same product(s) instead of opening another one
+        const url = "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "");
+        const same = (await chrome.tabs.query({ url: chrome.runtime.getURL("clip.html") + "*" })).find(t => t.url === chrome.runtime.getURL(url));
+        if (same) {
+          await chrome.tabs.update(same.id, { active: true });
+          await chrome.windows.update(same.windowId, { focused: true }).catch(() => {});
+        } else await chrome.tabs.create({ url });
+        return { ok: true };
+      }
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
       case "affSearch": return affSearch(msg.keyword, msg.pages, msg.getLinks);

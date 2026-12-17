@@ -1,5 +1,5 @@
 {
-  "version": "0.17.1",
+  "version": "0.17.2",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "▶️ หน้าดูคลิป: เพิ่มปุ่มโพสต์ 📱 Shopee (iPhone) / 📘 Facebook / 📘📱 ทั้ง 2 ที่ ได้จากตรงนั้นเลย"
+  "notes": "▶️ กดโพสต์จากหน้าดูคลิป → หน้าทำคลิปของสินค้านั้นเด้งขึ้นมาด้วย (ดูสถานะ iPhone ได้) พร้อมโชว์คลิปเดิมและปุ่มโพสต์ • กด 🎬 ซ้ำจะสลับไปแท็บเดิมแทนการเปิดแท็บใหม่"
 }

@@ -352,6 +352,7 @@ async function watchClip(p) {
     if (!p.link && !/^https?:/.test(p.url || "") &&
         !confirm("สินค้านี้ยังไม่มีลิงก์ Affiliate — โพสต์จะไม่มีตะกร้าสินค้า\nกด OK เพื่อโพสต์ต่อ")) return;
     postBtns().forEach(x => x.disabled = true);
+    await send({ cmd: "openClip", ids: [p.id] });        // the clip page shows the Shopee/iPhone progress (Facebook opens on top of it)
     let sp = null, fb = null;
     if (which !== "fb") {
       vmsg("📱 กำลังส่งงานไป iPhone…");

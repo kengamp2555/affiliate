@@ -1075,6 +1075,22 @@ async function showResult(blob, autoSave) {
   await patchProduct(P.id, { clip: { at: Date.now(), file: filename, caption: S.caption, clipId: lastClipId }, clipScript: S });
   return filename;
 }
+// the product's latest saved clip (made earlier) → show it with the 📤 buttons, without saving it again
+async function showSaved(pid) {
+  const all = (await clipTx("readonly", st => st.getAll()).catch(() => [])) || [];
+  const c = (P?.clip?.clipId && all.find(x => x.id === P.clip.clipId)) || all.filter(x => x.productId === pid).sort((a, b) => b.at - a.at)[0];
+  if (!c?.blob || P?.id !== pid) return;
+  if (lastUrl) URL.revokeObjectURL(lastUrl);
+  lastUrl = URL.createObjectURL(c.blob);
+  lastClipId = c.id;
+  const file = (P.clip?.file || `AutoPostClips/clip-${pid}.mp4`);
+  $("out").hidden = false;
+  $("vid").src = lastUrl;
+  $("dl").href = lastUrl;
+  $("dl").download = file.split("/").pop();
+  $("dl").onclick = null;
+  $("dl").textContent = `⬇️ บันทึกคลิปเดิม (${(c.blob.size / 1e6).toFixed(1)} MB)`;
+}
 // ---------- 📤 posting ----------
 // ---------- 🔗 affiliate link of the current product ----------
 function renderLink() {
@@ -1302,7 +1318,7 @@ async function selectProduct(id) {
   renderPriceInfo();
   renderLink();
   flowPrompts = []; flowBrief = null; flowRefs = []; renderFlowRefs();
-  if (P) { await loadMedia(P); await loadFlowVids(P.id); }
+  if (P) { await loadMedia(P); await loadFlowVids(P.id); if (P.clip) showSaved(P.id); }
 }
 $("prod").addEventListener("change", () => selectProduct($("prod").value));
 
