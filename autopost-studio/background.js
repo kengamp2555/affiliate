@@ -434,19 +434,19 @@ async function flowSend(msg, sender) {
     } catch (e) { /* skip this photo */ }
   }
   if (!images.length) return { error: "โหลดรูปสินค้าไม่ได้ — กด 📥 ดึงรูปจากหน้าสินค้าก่อน" };
-  const job = { id, at: Date.now(), pid: msg.pid, title: msg.title || "", prompt: msg.prompt, images, mode: msg.mode || "ingredients",
+  const job = { id, at: Date.now(), pid: msg.pid, who: msg.who || "", title: msg.title || "", prompt: msg.prompt, images, mode: msg.mode || "ingredients",
     model: msg.model || "veo-lite", autoGenerate: msg.autoGenerate !== false };
   const tab = await chrome.tabs.create({ url: "https://flow.google.com/", active: true });
-  await chrome.storage.local.set({ apFlowJob: job, apFlowLast: { id, pid: msg.pid, title: msg.title || "", at: Date.now() } });
+  await chrome.storage.local.set({ apFlowJob: job, apFlowLast: { id, pid: msg.pid, who: msg.who || "", title: msg.title || "", at: Date.now() } });
   const { flowJobs = {} } = await chrome.storage.session.get("flowJobs");
-  flowJobs[id] = { pid: msg.pid, title: msg.title || "", tabId: tab.id, clipTab: sender.tab?.id, closeAfter: !!msg.closeAfter };
+  flowJobs[id] = { pid: msg.pid, who: msg.who || "", title: msg.title || "", tabId: tab.id, clipTab: sender.tab?.id, closeAfter: !!msg.closeAfter };
   await chrome.storage.session.set({ flowJobs });
   return { ok: true, jobId: id };
 }
 async function flowVideo(msg, sender) {
   const { flowJobs = {}, } = await chrome.storage.session.get("flowJobs");
   let j = flowJobs[msg.jobId];
-  if (!j) { const { apFlowLast } = await chrome.storage.local.get("apFlowLast"); if (apFlowLast?.id === msg.jobId) j = { pid: apFlowLast.pid, title: apFlowLast.title }; }
+  if (!j) { const { apFlowLast } = await chrome.storage.local.get("apFlowLast"); if (apFlowLast?.id === msg.jobId) j = { pid: apFlowLast.pid, who: apFlowLast.who || "", title: apFlowLast.title }; }
   if (!j) return { error: "ไม่รู้ว่าวิดีโอนี้เป็นของสินค้าไหน — ส่งงานจากหน้าทำคลิปใหม่" };
   const tell = (extra) => chrome.runtime.sendMessage({ cmd: "flowReady", jobId: msg.jobId, pid: j.pid, ...extra }).catch(() => {});
   if (msg.error) {
@@ -460,7 +460,7 @@ async function flowVideo(msg, sender) {
     let blob = await r.blob();
     if (blob.size < 10000) throw new Error("ไฟล์วิดีโอเล็กผิดปกติ");
     if (!/^video\//.test(blob.type)) blob = new Blob([blob], { type: "video/mp4" });
-    await flowPut({ id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: j.pid, name: `Flow ${new Date().toLocaleString("th-TH").slice(0, 16)}`, blob, on: true, at: Date.now() });
+    await flowPut({ id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: j.pid, who: j.who || "", name: `Flow ${new Date().toLocaleString("th-TH").slice(0, 16)}`, blob, on: true, at: Date.now() });
   } catch (e) { tell({ error: "ดึงวิดีโอจาก Flow ไม่ได้: " + e.message }); return { error: e.message }; }
   tell({});
   delete flowJobs[msg.jobId];

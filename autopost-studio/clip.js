@@ -278,7 +278,7 @@ async function loadFlowVids(pid) {
   const out = [];
   for (const r of all) {
     const el = await videoEl(r.blob);
-    if (el) out.push({ id: r.id, name: r.name, el, src: el.src, on: r.on !== false, full: el.videoHeight >= el.videoWidth, kind: "video", flow: true });
+    if (el) out.push({ id: r.id, name: r.name, who: r.who || "", el, src: el.src, on: r.on !== false, full: el.videoHeight >= el.videoWidth, kind: "video", flow: true });
   }
   if (seq !== flowLoadSeq) { out.forEach(v => URL.revokeObjectURL(v.src)); return; }
   for (const v of flowVids) URL.revokeObjectURL(v.src);
@@ -286,7 +286,7 @@ async function loadFlowVids(pid) {
   renderFlow();
 }
 function renderFlow() {
-  $("flowList").innerHTML = flowVids.map((v, i) => `<span class="song ${v.on ? "" : "off"}" data-i="${i}"><span class="t" title="คลิกเพื่อเปิด/ปิดการใช้คลิปนี้">${v.on ? "✅" : "⬜"} 🧑 ${esc(v.name.slice(0, 28))}${v.full ? "" : " ⚠️แนวนอน"} (${v.el.duration ? v.el.duration.toFixed(0) + " วิ" : ""})</span><button class="x" data-del="${i}" title="ลบคลิปนี้">✕</button></span>`).join("")
+  $("flowList").innerHTML = flowVids.map((v, i) => `<span class="song ${v.on ? "" : "off"}" data-i="${i}"><span class="t" title="คลิกเพื่อเปิด/ปิดการใช้คลิปนี้">${v.on ? "✅" : "⬜"} ${v.who === "woman" ? "👩" : v.who === "man" ? "👨" : "🧑"} ${esc(v.name.slice(0, 28))}${v.full ? "" : " ⚠️แนวนอน"} (${v.el.duration ? v.el.duration.toFixed(0) + " วิ" : ""})</span><button class="x" data-del="${i}" title="ลบคลิปนี้">✕</button></span>`).join("")
     || `<span class="muted small">ยังไม่มีคลิปคนสำหรับสินค้านี้</span>`;
   $("flowPrompts").innerHTML = flowPrompts.map((x, i) => `<div class="fp"><div class="row between"><b class="small">${i + 1}. ${esc(x.name)}</b><span><button class="sm" data-send="${i}">🚀 ส่งอันนี้ไป Flow</button> <button class="sm" data-copy="${i}">📋 คัดลอก</button></span></div><textarea data-p="${i}">${esc(x.prompt)}</textarea></div>`).join("");
   drawFrame(0.6);
@@ -368,16 +368,59 @@ chrome.runtime.onMessage.addListener((m) => {
   flowWaiters.delete(m.jobId);
   if (!m.error && P?.id === m.pid) loadFlowVids(P.id);
 });
+// 🎯 accuracy: AI reads all photos + details (productBrief) → crops ONLY the product out of the clearest photos
+// (promo photos also show the drill/battery/box/text, which Veo blends into the product) → clean references + facts
+let flowBrief = null, flowRefs = [];
+function cropRef(bmp, box) {
+  let [y0, x0, y1, x1] = box.map(n => Math.min(1000, Math.max(0, n)) / 1000);
+  if (y1 - y0 < 0.08 || x1 - x0 < 0.08) return null;
+  const pad = 0.06, w = bmp.width, h = bmp.height;
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(1, x1 + pad); y1 = Math.min(1, y1 + pad);
+  const sw = (x1 - x0) * w, sh = (y1 - y0) * h, side = Math.max(sw, sh), sc = Math.min(1, 1024 / side);
+  const c = document.createElement("canvas"); c.width = c.height = Math.round(side * sc);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(bmp, x0 * w, y0 * h, sw, sh, (c.width - sw * sc) / 2, (c.height - sh * sc) / 2, sw * sc, sh * sc);
+  return c.toDataURL("image/jpeg", 0.92);
+}
+async function prepFlowRefs() {
+  // more angles + the shop's details (size, material) make Flow's product closer to the real one
+  if ((!P.desc || media.filter(m => m.kind === "img").length < 3) && !(P.imagePool || []).length && /^https?:/.test(P.url || P.link || "")) {
+    msg("🧑 กำลังดึงรูปเพิ่ม + รายละเอียดสินค้าจากหน้า Shopee…"); await grabMore().catch(() => {});
+  }
+  const imgs = media.filter(m => m.kind === "img").sort((a, b) => b.on - a.on).slice(0, 6);
+  if (!imgs.length) return { error: "ไม่มีรูปสินค้า" };
+  msg("🧑 AI กำลังดูรูปสินค้าทุกรูป + รายละเอียด เพื่อให้ Flow ทำสินค้าให้เหมือนจริง…");
+  const b64 = await Promise.all(imgs.map(m => thumbB64(m.bmp, 512)));
+  const br = await productBrief(P, b64.map(b => ({ b64: b })));
+  if (br.error) return br;
+  const order = br.best.length ? br.best : [0];
+  const refs = [];
+  for (const i of order) {
+    const ref = br.boxes[i] ? cropRef(imgs[i].bmp, br.boxes[i]) : null;
+    refs.push(ref || cropRef(imgs[i].bmp, [0, 0, 1000, 1000]));
+  }
+  flowBrief = br; flowRefs = refs.filter(Boolean);
+  await patchProduct(P.id, { flowBrief: br });
+  renderFlowRefs();
+  return { brief: br, refs: flowRefs, b64: flowRefs.map(u => u.split(",")[1]) };
+}
+function renderFlowRefs() {
+  $("flowRefs").innerHTML = flowBrief ? `<div class="muted small">🎯 AI เข้าใจว่าสินค้าคือ: ${esc(flowBrief.th || flowBrief.what)}${!flowBrief.th && flowBrief.not ? `<br>🚫 ไม่ใช่สินค้า: ${esc(flowBrief.not)}` : ""} • รูปอ้างอิงที่ตัดส่งให้ Flow:</div><div class="imgs">${flowRefs.map(u => `<div class="im"><img src="${u}"></div>`).join("")}</div>` : "";
+}
 async function flowMake(prompt, closeAfter) {
+  const who = $("flowWho").value;
+  const pr = await prepFlowRefs();
+  if (pr.error) msg("⚠️ AI ตัดรูปสินค้าไม่ได้ (" + pr.error + ") — ใช้รูปที่ติ๊กไว้แทน", "err");
   if (!prompt) {
-    const r = await writeFlowPrompts(P, { who: $("flowWho").value });
-    flowPrompts = r.error ? templateFlowPrompts(P, $("flowWho").value) : r.prompts;
+    const r = await writeFlowPrompts(P, { who, brief: pr.brief, images: pr.b64 });
+    flowPrompts = r.error ? templateFlowPrompts(P, who, pr.brief) : r.prompts;
     renderFlow();
     prompt = flowPrompts[0].prompt;
-  }
+  } else if (pr.brief && !prompt.includes("The product is ONLY")) prompt += " " + briefLines(pr.brief);
   const photos = media.filter(m => m.kind === "img" && m.on && /^(https?:|data:image\/)/.test(m.src)).map(m => m.src);
-  const imgs = (photos.length ? photos : (P.images || [])).slice(0, $("flowMode").value === "frames" ? 1 : 3);
-  const r = await send({ cmd: "flowSend", pid: P.id, title: P.title, prompt, images: imgs, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
+  const imgs = (pr.refs?.length ? pr.refs : photos.length ? photos : (P.images || [])).slice(0, $("flowMode").value === "frames" ? 1 : 3);
+  msg("🚀 กำลังส่งงานไป Google Flow… ดูความคืบหน้าในกล่องมุมล่างซ้ายของแท็บ Flow");
+  const r = await send({ cmd: "flowSend", pid: P.id, title: P.title, who, prompt, images: imgs, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
   if (!r?.ok) return { error: r?.error || "ส่งงานไป Flow ไม่ได้" };
   return new Promise((resolve) => {
     const t = setTimeout(() => { flowWaiters.delete(r.jobId); resolve({ error: "รอคลิปจาก Flow เกิน 15 นาที" }); }, 16 * 60e3);
@@ -387,7 +430,6 @@ async function flowMake(prompt, closeAfter) {
 async function flowRunUI(prompt) {
   if (!P) return;
   $("flowRun").disabled = true;
-  msg("🚀 กำลังส่งงานไป Google Flow… ดูความคืบหน้าในกล่องมุมล่างซ้ายของแท็บ Flow (ปล่อยไว้ได้ เสร็จแล้วระบบดึงคลิปกลับมาเอง)");
   const r = await flowMake(prompt, false);
   $("flowRun").disabled = false;
   if (r.error) return msg("🧑 Flow: " + r.error, "err");
@@ -525,8 +567,15 @@ $("voice").innerHTML = `<option value="random">🎲 สุ่มเสียง�
   Object.entries(TTS_VOICES).map(([k, v]) => `<option value="${k}">${v} (${k})</option>`).join("");
 // pick at random, avoiding the one used for the previous clip when there is a choice
 const randOf = (arr, not) => { const c = arr.length > 1 ? arr.filter(x => x !== not) : arr; return c[Math.floor(Math.random() * c.length)]; };
+// the 🧑 presenter in the clip decides the voice's gender (a woman on screen with a man's voice looks fake)
+const presenterGender = () => { const v = flowVids.find(x => x.on); if (!v) return ""; const w = v.who || $("flowWho").value; return w === "woman" || w === "man" ? w : ""; };
 function voiceChoice() {
   let voice = $("voice").value, style = $("vstyle").value;
+  const g = presenterGender();
+  if (g && (voice === "random" || voiceGender(voice) !== g)) {
+    const ok = Object.keys(TTS_VOICES).filter(v => voiceGender(v) === g);
+    voice = voiceGender(pick.voice) === g ? pick.voice : (pick.voice = randOf(ok, lastPick.voice));
+  }
   if (voice === "random") voice = pick.voice ||= randOf(Object.keys(TTS_VOICES), lastPick.voice);
   if (style === "random") style = pick.style ||= randOf([...$("vstyle").options].map(o => o.value).filter(x => x !== "random"), lastPick.style);
   return { voice, style };
@@ -1187,7 +1236,7 @@ async function selectProduct(id) {
   renderScript();
   renderPriceInfo();
   renderLink();
-  flowPrompts = [];
+  flowPrompts = []; flowBrief = null; flowRefs = []; renderFlowRefs();
   if (P) { await loadMedia(P); await loadFlowVids(P.id); }
 }
 $("prod").addEventListener("change", () => selectProduct($("prod").value));

@@ -179,36 +179,72 @@ const FLOW_WHO = {
   hands: "only a person's hands (no face visible)"
 };
 const FLOW_RULES = "The product must look exactly like the reference image: same shape, size, colours, buttons and printed labels. Do not add, change or invent any logo, brand name or text. Vertical 9:16 smartphone video, about 8 seconds, natural daylight, realistic, handheld UGC style with gentle camera movement. No on-screen text, no subtitles, no captions, no watermark. No dialogue, no voice-over, no music, no singing; quiet natural room sound only.";
-function templateFlowPrompts(product, who = "woman") {
-  const what = "the product shown in the reference image";
+// AI look at ALL product photos + title + details → exactly what the product is (a promo photo often also shows the
+// tool it fits, a battery, the box, text) and where it is in each photo, so the clip page can crop clean references.
+// imgs = [{b64}] JPEG thumbnails in the order of the clip page's photos.
+async function productBrief(product, imgs) {
+  const prompt = `You prepare reference material for an AI video model that must show this product EXACTLY as it really is.
+Product title (Thai): ${product.title}
+Details from the shop page: ${(product.desc || "").slice(0, 1500)}
+Options: ${(product.variants || []).join(" | ") || "-"}
+The photos below are numbered from 0. Shop photos often ALSO show other things for illustration (the tool/device the product fits on, batteries, packaging, people, banners, prices, text). Work out which object is the product actually sold.
+Answer JSON only:
+{"what": "one precise English sentence: what the product is, its shape, material, colours, transparency, visible parts and real size (use the details; give dimensions if known)",
+ "use": "one English sentence: how a person really uses it (what it attaches to, where it is held)",
+ "not": "short English list of things in the photos that are NOT part of the product and must not be merged into it",
+ "th": "สรุปภาษาไทย 1-2 ประโยค: สินค้าคืออะไร ขนาดเท่าไร และของในรูปที่ไม่ใช่สินค้า",
+ "best": [up to 3 photo numbers where the product is clearest with the least text, best first],
+ "boxes": {"photo number": [ymin, xmin, ymax, xmax] bounding box of ONLY the product in that photo, 0-1000 scale}}`;
+  const parts = [{ text: prompt }];
+  imgs.forEach((im, i) => parts.push({ text: `photo ${i}:` }, { inline_data: { mime_type: "image/jpeg", data: im.b64 } }));
+  const g = await geminiGenerate(parts, { temperature: 0.2, responseMimeType: "application/json" });
+  if (g.error) return g;
+  const o = geminiJSONText(g.json);
+  if (!o?.what) return { error: "AI อ่านรูปสินค้าไม่ได้" };
+  const best = [...new Set((o.best || []).map(Number))].filter(i => i >= 0 && i < imgs.length).slice(0, 3);
+  const boxes = {};
+  for (const [k, b] of Object.entries(o.boxes || {})) if (Array.isArray(b) && b.length === 4 && b.every(n => Number.isFinite(+n))) boxes[+k] = b.map(Number);
+  return { th: String(o.th || "").trim(), what: String(o.what).trim(), use: String(o.use || "").trim(), not: String(o.not || "").trim(), best, boxes };
+}
+const briefLines = (b) => !b ? "" : `The product is ONLY this: ${b.what}${b.use ? " It is used like this: " + b.use : ""}${b.not ? " Do NOT show or merge into it: " + b.not + "." : ""} Keep its true size relative to the hands.`;
+function templateFlowPrompts(product, who = "woman", brief) {
+  const what = brief ? "the product (" + brief.what.replace(/\.$/, "") + ")" : "the product shown in the reference image";
   const w = FLOW_WHO[who] || FLOW_WHO.woman;
   return [
-    { name: "ถือโชว์หน้ากล้อง", prompt: `${who === "hands" ? "Close-up: " + w : w + ","} in a bright, tidy modern Thai home, holds ${what} toward the camera with both hands, ${who === "hands" ? "turns it slowly to show the front and the sides" : "smiles, nods and slowly turns it to show the front and the sides"}. ${FLOW_RULES}` },
-    { name: "วางบนโต๊ะ (มือ)", prompt: `Close-up on a clean wooden table: ${FLOW_WHO.hands} place ${what} down, then point at its main parts one by one. Slow push-in camera. ${FLOW_RULES}` }
+    { name: "ถือโชว์หน้ากล้อง", prompt: `${who === "hands" ? "Close-up: " + w : w + ","} in a bright, tidy modern Thai home, holds ${what} toward the camera with both hands, ${who === "hands" ? "turns it slowly to show the front and the sides" : "smiles, nods and slowly turns it to show the front and the sides"}. ${briefLines(brief)} ${FLOW_RULES}` },
+    { name: "วางบนโต๊ะ (มือ)", prompt: `Close-up on a clean wooden table: ${FLOW_WHO.hands} place ${what} down, then point at its main parts one by one. Slow push-in camera. ${briefLines(brief)} ${FLOW_RULES}` }
   ];
 }
 async function writeFlowPrompts(product, opts = {}) {
-  const who = opts.who || "woman";
-  const prompt = `You write prompts for Google Flow (Veo text/image-to-video). The user will attach the product photo (given here) as the reference image.
+  const who = opts.who || "woman", b = opts.brief;
+  const prompt = `You write prompts for Google Flow (Veo text/image-to-video). The user will attach clean photos of the product (given here) as reference images.
 Product title (Thai): ${product.title}
 Details: ${(product.desc || "").slice(0, 800)}
+${b ? `WHAT THE PRODUCT REALLY IS: ${b.what}
+HOW IT IS USED: ${b.use}
+NOT PART OF THE PRODUCT (never merge into it): ${b.not}
+Every prompt must describe the product with these facts (shape, material, colours, real size) and include this sentence: "${briefLines(b)}"` : ""}
 Presenter: ${FLOW_WHO[who] || FLOW_WHO.woman}
 Write 3 short English prompts (each 50-90 words), each one ~8 second shot for a vertical selling clip:
 1) the presenter holds the product toward the camera and shows it, setting that fits who uses this product in Thailand
 2) the presenter uses / demonstrates the product the normal way it is used (only what the title and photo clearly show; no exaggerated results, no before/after claims)
 3) a close-up of hands showing the product's details
-Describe the product briefly by what is visible in the photo (shape, colour), not by brand.
+Describe the product by what it really is (shape, material, colour, size), not by brand. Shot 2 must show the REAL way it is used${b?.use ? " (" + b.use + ")" : ""}.
 End EVERY prompt with exactly this sentence block: "${FLOW_RULES}"
 Also give a short Thai name for each shot.
 Answer JSON only: {"prompts":[{"name":"...","prompt":"..."}]}`;
   const parts = [{ text: prompt }];
-  if (product.images?.[0]) { const img = await imageToInline(product.images[0]); if (img) parts.push(img); }
+  if (opts.images?.length) opts.images.forEach(b64 => parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } }));
+  else if (product.images?.[0]) { const img = await imageToInline(product.images[0]); if (img) parts.push(img); }
   const g = await geminiGenerate(parts, { temperature: 0.8, responseMimeType: "application/json" });
   if (g.error) return g;
   const o = geminiJSONText(g.json);
   const list = (o?.prompts || []).map(x => ({ name: String(x.name || "").trim() || "ช็อต", prompt: String(x.prompt || "").trim() })).filter(x => x.prompt.length > 40);
   if (!list.length) return { error: "อ่านคำสั่งจาก AI ไม่ได้" };
-  for (const x of list) if (!x.prompt.includes("No on-screen text")) x.prompt += " " + FLOW_RULES;
+  for (const x of list) {
+    if (b && !x.prompt.includes("The product is ONLY")) x.prompt += " " + briefLines(b);
+    if (!x.prompt.includes("No on-screen text")) x.prompt += " " + FLOW_RULES;
+  }
   return { prompts: list };
 }
 
@@ -237,6 +273,7 @@ function templateClipScript(product, opts = {}) {
 
 // ---------- 🎬 Sales clip: voice-over (Gemini TTS) ----------
 const DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+const voiceGender = (v) => /^หญิง/.test(TTS_VOICES[v] || "") ? "woman" : /^ชาย/.test(TTS_VOICES[v] || "") ? "man" : "";
 const TTS_VOICES = { Kore: "หญิง สดใส", Aoede: "หญิง นุ่ม", Leda: "หญิง วัยรุ่น", Puck: "ชาย ร่าเริง", Charon: "ชาย ทุ้ม", Fenrir: "ชาย ตื่นเต้น" };
 // Find a TTS model this key can use (names change as Google renames previews)
 async function findTTSModel(key) {
