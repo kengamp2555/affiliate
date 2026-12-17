@@ -38,6 +38,23 @@ async function geminiSettings() {
 const geminiURL = (m, method = "generateContent") =>
   `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:${method}`;
 
+const busyStatus = (st) => st === 503 || st === 500 || st === 502 || st === 504;
+// other text models of the user's key to use while one is overloaded (flash first, never tts/image/live/embedding)
+let altCache = null;
+async function altModels(key, current) {
+  if (!altCache) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } });
+      const j = await r.json();
+      altCache = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+        .map(m => m.name.replace(/^models\//, ""))
+        .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !/tts|image|live|audio|embed|vision|exp|computer|robotics/.test(n));
+    } catch (e) { altCache = []; }
+  }
+  const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0;
+  return altCache.filter(n => n !== current && !/latest$/.test(n))
+    .sort((a, b) => ver(b) - ver(a) || /preview/.test(a) - /preview/.test(b)).slice(0, 3);
+}
 // One Gemini text call with the user's key/model. Follows Google's "use models/xxx" hint when a model is retired.
 async function geminiGenerate(parts, generationConfig, tools) {
   const settings = await geminiSettings();
@@ -62,9 +79,19 @@ async function geminiGenerate(parts, generationConfig, tools) {
       ({ r, j } = await call(model));
       if (r.ok) await chrome.storage.local.set({ settings: { ...settings, geminiModel: model } });
     }
+    // busy (503 "high demand") / 500: wait and retry, then try other flash models for this call only
+    if (busyStatus(r.status)) {
+      await new Promise(ok => setTimeout(ok, 2500));
+      ({ r, j } = await call(model));
+      for (const alt of busyStatus(r.status) ? await altModels(key, model) : []) {
+        ({ r, j } = await call(alt));
+        if (!busyStatus(r.status) && r.status !== 404) break;
+      }
+    }
   } catch (e) {
     return { error: "เชื่อมต่อ Gemini ไม่ได้: " + (e.message || e) };
   }
+  if (busyStatus(r.status)) return { error: "Gemini มีคนใช้เยอะชั่วคราว (ลองรุ่นอื่นให้แล้วก็ยังเต็ม) รอ 1-2 นาทีแล้วกดใหม่" };
   if (r.status === 429) return { error: "โควตา Gemini ฟรีเต็มชั่วคราว รอสัก 1 นาทีแล้วกดใหม่" };
   if (!r.ok) return { error: `Gemini ตอบ ${r.status}: ${j?.error?.message || ""}` };
   return { json: j };
