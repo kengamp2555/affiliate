@@ -1,5 +1,5 @@
 {
-  "version": "0.16.1",
+  "version": "0.17.0",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "📱 แก้โพสต์ Shopee Video ผ่าน iPhone ล้มตอนเปิดแอป (\"Application local.pid.0 is not running\") ที่เกิดจากรุ่น 0.14.2 — เปิดการเชื่อมต่อใหม่หลังส่งคลิปเข้าอัลบั้ม"
+  "notes": "▶️ ปุ่ม \"ดูคลิป\" ที่สินค้าที่ทำคลิปแล้ว — เปิดดูคลิปล่าสุดในแผงได้เลย มีปุ่มบันทึกไฟล์ / เปิดในโฟลเดอร์"
 }

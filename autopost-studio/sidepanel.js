@@ -117,6 +117,7 @@ function renderProducts() {
         ${p.clip ? `<div class="made-note">🎬 ทำคลิปแล้ว · ${whenText(p.clip.at)}${postedText(p.posted)}</div>` : ""}
         <div class="acts">
           <button class="sm btn" data-act="write">✍️ เขียนแคปชัน</button>
+          ${p.clip ? `<button class="sm" data-act="watch" title="ดูคลิปที่ทำล่าสุด">▶️ ดูคลิป</button>` : ""}
           <button class="sm" data-act="clip" title="ทำคลิปขาย">${p.clip ? "🎬 ทำคลิปใหม่" : "🎬 คลิป"}</button>
           <button class="sm" data-act="open" title="เปิดหน้าสินค้า">↗️</button>
           <button class="sm" data-act="del" title="ลบ">🗑</button>
@@ -316,6 +317,46 @@ $("bRun").addEventListener("click", async () => {
 });
 
 $("pSearch").addEventListener("input", renderProducts);
+// ▶️ the product's latest finished clip (IndexedDB "autopost-clips", newest 40 kept; else the file in Downloads)
+async function findDownload(file) {
+  if (!file || !chrome.downloads) return null;
+  const name = file.split("/").pop();
+  const list = await chrome.downloads.search({ filenameRegex: name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", exists: true, state: "complete" }).catch(() => []);
+  return list.sort((a, b) => (b.startTime > a.startTime ? 1 : -1))[0] || null;
+}
+async function watchClip(p) {
+  let c = p.clip?.clipId ? await getClip(p.clip.clipId).catch(() => null) : null;
+  if (!c) {
+    const all = (await clipTx("readonly", s => s.getAll()).catch(() => [])) || [];
+    c = all.filter(x => x.productId === p.id).sort((a, b) => b.at - a.at)[0] || null;
+  }
+  const dl = await findDownload(p.clip?.file);
+  if (!c?.blob) {
+    if (dl) return chrome.downloads.show(dl.id);
+    return alert("ไม่เจอคลิปนี้ในเครื่องแล้ว (ระบบเก็บไว้ 40 คลิปล่าสุด และไฟล์ใน Downloads ถูกย้าย/ลบ) — กด 🎬 ทำคลิปใหม่");
+  }
+  const url = URL.createObjectURL(c.blob);
+  const box = document.createElement("div");
+  box.className = "viewer";
+  box.innerHTML = `<div class="vbox">
+      <div class="row between"><b class="small">${esc(p.title).slice(0, 60)}</b><button class="sm" data-v="x">✕</button></div>
+      <video src="${url}" controls autoplay playsinline></video>
+      <div class="muted small">ทำเมื่อ ${new Date(c.at).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
+      <div class="row">${dl ? `<button class="sm grow" data-v="dir">📂 เปิดในโฟลเดอร์</button>` : ""}<button class="sm grow" data-v="save">⬇️ บันทึกไฟล์</button></div>
+    </div>`;
+  const close = () => { box.remove(); URL.revokeObjectURL(url); };
+  box.addEventListener("click", (e) => {
+    const v = e.target.closest("[data-v]")?.dataset.v;
+    if (e.target === box || v === "x") close();
+    else if (v === "dir") chrome.downloads.show(dl.id);
+    else if (v === "save") {
+      const a = document.createElement("a");
+      a.href = url; a.download = (p.clip?.file || "clip.mp4").split("/").pop(); a.click();
+    }
+  });
+  document.addEventListener("keydown", function onEsc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", onEsc); } });
+  document.body.appendChild(box);
+}
 $("pList").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]");
   if (!b) return;
@@ -325,6 +366,8 @@ $("pList").addEventListener("click", async (e) => {
     current = p; captions = { ...(p.captions || {}) };
     await chrome.storage.local.set({ currentId: p.id });
     showTab("write");
+  } else if (b.dataset.act === "watch") {
+    watchClip(p);
   } else if (b.dataset.act === "clip") {
     await chrome.storage.local.set({ currentId: p.id });
     send({ cmd: "openClip", ids: [p.id] });
