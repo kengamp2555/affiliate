@@ -1,5 +1,5 @@
 {
-  "version": "0.12.2",
+  "version": "0.12.3",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "🔇 Flow ขึ้น \"Audio generation failed\": ระบบเปิดตั้งค่าให้ได้วิดีโอแบบไม่มีเสียง (เราใช้เสียงพากย์ของเราอยู่แล้ว) แล้วกด Retry ให้เอง • คำสั่งให้ Flow ขอไม่มีเพลง/คนพูด ลดโอกาสสร้างเสียงไม่ผ่าน"
+  "notes": "🔇 Flow: เปิด \"Return silent videos\" ให้ตั้งแต่ก่อนเจน (ไม่เจอปัญหาสร้างเสียงไม่ผ่านอีก — เราใช้เสียงพากย์ของเราเอง) • แก้ที่ไปกดผิดสวิตช์ (Sound on hover) • ปิดเมนูให้ก่อนกด Retry และกดซ้ำจนติด"
 }

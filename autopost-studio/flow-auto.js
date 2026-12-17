@@ -231,34 +231,53 @@
     if (r?.error) throw new Error("ส่งวิดีโอไม่สำเร็จ: " + r.error);
     log("✅ ใส่คลิปคนให้สินค้าแล้ว — กลับไปหน้าทำคลิปได้เลย", "ok");
   }
-  // "Audio generation failed … update your settings to return silent videos": the clip page mutes Flow's sound
-  // anyway → open that tile's "settings" link, switch audio off / silent on, press the tile's Retry (once)
+  // "Return silent videos" (top-right ⚙️ Settings menu: Sound on hover / Return silent videos / … switches).
+  // The clip page mutes Flow's sound anyway, and audio is what fails ("Audio generation failed") → keep it ON.
+  // label of a switch's own row: nearest ancestor with more text than the switch, never one holding another switch
+  const rowText = (el) => {
+    const own = txt(el);
+    for (let c = el.parentElement, i = 0; c && i < 5; c = c.parentElement, i++) {
+      if (c.querySelectorAll(SWITCHES).length > 1) break;
+      if (txt(c).length > own.length) return txt(c);
+    }
+    return el.getAttribute("aria-label") || own;
+  };
+  const SWITCHES = '[role="switch"], [role="menuitemcheckbox"], [role="checkbox"], input[type="checkbox"], button[aria-checked], button[aria-pressed]';
+  const swOn = (el) => el.checked === true || el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-pressed") === "true";
+  async function closeMenus() {
+    esc(); await sleep(300);
+    document.querySelector(".cdk-overlay-backdrop")?.click(); await sleep(300);
+  }
+  async function ensureSilent(opener) {
+    const find = () => [...document.querySelectorAll(SWITCHES)].filter(visible).find(el => /return silent videos|silent video|วิดีโอ.*ไม่มีเสียง/i.test(rowText(el)));
+    let sw = find();
+    if (!sw) {
+      const btn = opener || document.querySelector('button[aria-label="Settings"]');
+      if (!btn) return log("⚠️ หาปุ่มตั้งค่า (⚙️) ไม่เจอ", "err"), false;
+      btn.click();
+      sw = await waitFor(find, 4000);
+    }
+    if (!sw) { saveSnap("silent-settings"); await closeMenus(); log('⚠️ หาสวิตช์ "Return silent videos" ไม่เจอ (เก็บข้อมูลหน้าไว้แล้ว)', "err"); return false; }
+    if (!swOn(sw)) { sw.click(); await sleep(700); }
+    const ok = swOn(sw);
+    await closeMenus();
+    if (find()) await closeMenus();
+    log(ok ? '🔇 เปิด "Return silent videos" แล้ว (ได้วิดีโอไม่มีเสียง เราใช้เสียงพากย์เอง)' : '⚠️ เปิด "Return silent videos" ไม่สำเร็จ', ok ? "ok" : "err");
+    return ok;
+  }
   async function silentRetry(tile) {
     log("🔇 Flow สร้างเสียงไม่ผ่าน → ตั้งให้ได้วิดีโอแบบไม่มีเสียง แล้วลองใหม่…");
     const link = [...tile.querySelectorAll("button, a")].find(b => visible(b) && /^settings$/i.test(txt(b)));
-    (link || document.querySelector('button[aria-label="Settings"]'))?.click();
-    await sleep(1200);
-    const near = (el) => { let c = el; for (let i = 0; i < 4 && c; i++, c = c.parentElement) if (/audio|sound|silent|เสียง/i.test(txt(c)) && txt(c).length < 200) return txt(c); return ""; };
-    const sw = [...document.querySelectorAll('[role="switch"], [role="menuitemcheckbox"], [role="checkbox"], input[type="checkbox"], button[aria-checked], button[aria-pressed]')]
-      .filter(visible).map(el => ({ el, t: near(el) })).find(x => x.t);
-    let done = false;
-    if (sw) {
-      const on = sw.el.checked === true || sw.el.getAttribute("aria-checked") === "true" || sw.el.getAttribute("aria-pressed") === "true";
-      const wantOn = /silent|mute|ไม่มีเสียง|ปิดเสียง/i.test(sw.t) && !/generate audio|with audio|enable audio/i.test(sw.t);
-      if (on !== wantOn) { sw.el.click(); await sleep(700); }
-      done = true;
-      log(`ตั้งค่า: "${sw.t.slice(0, 50)}" ✓`, "ok");
-    } else {
-      saveSnap("audio-settings");
-      log("⚠️ หาสวิตช์เสียงในหน้าตั้งค่าไม่เจอ (เก็บข้อมูลหน้าไว้แล้ว) — ลองกดใหม่อย่างเดียว", "err");
+    await ensureSilent(link);
+    const failed = () => /Audio generation failed/i.test(txt(tile)) && tile.isConnected;
+    for (let k = 0; k < 3 && failed(); k++) {
+      const retry = [...tile.querySelectorAll('button[aria-label="Retry"]')].find(visible);
+      if (!retry) break;
+      retry.click();
+      await waitFor(() => !failed(), 6000, 500);
     }
-    esc(); await sleep(600);
-    if (/\/project\//.test(location.pathname) === false) history.back();
-    const retry = [...tile.querySelectorAll('button[aria-label="Retry"]')].find(visible) ||
-      [...document.querySelectorAll('button[aria-label="Retry"]')].find(visible);
-    if (!retry) throw new Error('หาปุ่ม Retry ไม่เจอ — กดลองใหม่ในการ์ดที่ขึ้น Failed เอง (ระบบยังรอรับวิดีโอ)');
-    retry.click();
-    log(done ? "🚀 ลองเจนใหม่แบบไม่มีเสียง" : "🚀 ลองเจนใหม่", "ok");
+    if (failed()) throw new Error('กด Retry ไม่ติด — กดปุ่มลองใหม่ (↻) ในการ์ดที่ขึ้น Failed เอง');
+    log("🚀 ลองเจนใหม่แบบไม่มีเสียง", "ok");
   }
   async function waitVideo(job, before, beforeText) {
     log("⏳ รอ Flow เจนวิดีโอ (ปกติ 1–3 นาที)…");
@@ -289,6 +308,7 @@
     try {
       await openProject();
       await setSettings(job);
+      await ensureSilent();
       let added = 0;
       if (job.mode === "frames") {
         if (await setFirstFrame(job.images[0])) { added = 1; log("ใส่รูปสินค้าเป็นภาพแรกแล้ว ✓", "ok"); }
