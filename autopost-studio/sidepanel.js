@@ -342,13 +342,36 @@ async function watchClip(p) {
       <div class="row between"><b class="small">${esc(p.title).slice(0, 60)}</b><button class="sm" data-v="x">✕</button></div>
       <video src="${url}" controls autoplay playsinline></video>
       <div class="muted small">ทำเมื่อ ${new Date(c.at).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
+      <div class="row"><button class="sm btn grow" data-v="sp">📱 Shopee</button><button class="sm btn grow" data-v="fb">📘 Facebook</button><button class="sm btn grow" data-v="both">📘📱 ทั้ง 2 ที่</button></div>
+      <div class="msg" data-v-msg></div>
       <div class="row">${dl ? `<button class="sm grow" data-v="dir">📂 เปิดในโฟลเดอร์</button>` : ""}<button class="sm grow" data-v="save">⬇️ บันทึกไฟล์</button></div>
     </div>`;
+  const vmsg = (t, k) => msg(box.querySelector("[data-v-msg]"), t, k);
+  const postBtns = () => box.querySelectorAll('[data-v="sp"],[data-v="fb"],[data-v="both"]');
+  async function post(which) {
+    if (!p.link && !/^https?:/.test(p.url || "") &&
+        !confirm("สินค้านี้ยังไม่มีลิงก์ Affiliate — โพสต์จะไม่มีตะกร้าสินค้า\nกด OK เพื่อโพสต์ต่อ")) return;
+    postBtns().forEach(x => x.disabled = true);
+    let sp = null, fb = null;
+    if (which !== "fb") {
+      vmsg("📱 กำลังส่งงานไป iPhone…");
+      sp = await send({ cmd: "postClip", id: c.id, platform: "shopeeip" });
+      if (sp?.error && which === "both" && !confirm("📱 Shopee (iPhone) ไม่ได้เริ่ม:\n" + sp.error + "\n\nกด OK เพื่อโพสต์ Facebook อย่างเดียว")) {
+        postBtns().forEach(x => x.disabled = false); return vmsg("Shopee: " + sp.error, "err");
+      }
+    }
+    if (which !== "sp") { vmsg("📘 กำลังเปิด Facebook…"); fb = await send({ cmd: "postClip", id: c.id, platform: "fbreels" }); }
+    postBtns().forEach(x => x.disabled = false);
+    const errs = [sp?.error && "Shopee: " + sp.error, fb?.error && "Facebook: " + fb.error].filter(Boolean);
+    if (errs.length) return vmsg(errs.join(" • "), "err");
+    vmsg([sp && "📱 ส่งงานให้ iPhone แล้ว (ดูสถานะได้ในหน้าทำคลิป/การแจ้งเตือน)", fb && "📘 เปิด Facebook ในแท็บใหม่แล้ว"].filter(Boolean).join(" • "), "ok");
+  }
   const close = () => { box.remove(); URL.revokeObjectURL(url); };
   box.addEventListener("click", (e) => {
     const v = e.target.closest("[data-v]")?.dataset.v;
     if (e.target === box || v === "x") close();
     else if (v === "dir") chrome.downloads.show(dl.id);
+    else if (v === "sp" || v === "fb" || v === "both") post(v);
     else if (v === "save") {
       const a = document.createElement("a");
       a.href = url; a.download = (p.clip?.file || "clip.mp4").split("/").pop(); a.click();
