@@ -9,7 +9,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { WDA, findPhone, sleep, humanPause } from "./wda.mjs";
 
 const PHONE = path.join(os.homedir(), "AutoPostPhone");
@@ -37,17 +38,30 @@ function buildDrop(udid) {
     { stdio: "ignore", timeout: 600000 });
   xc(["devicectl", "device", "install", "app", "--device", udid, path.join(PHONE, "drop-build/Build/Products/Debug-iphoneos/AutoPostDrop.app")]);
 }
-async function dropClip(udid, file) {
-  // Always re-encode: Chrome's MediaRecorder mp4 (fragmented, variable frame rate,
-  // full-range yuvj420p) shows a blank thumbnail in Shopee ("โหลดข้อมูลไม่สำเร็จ").
+// Always re-encode: Chrome's MediaRecorder mp4 (fragmented, variable frame rate,
+// full-range yuvj420p) shows a blank thumbnail in Shopee ("โหลดข้อมูลไม่สำเร็จ").
+// Runs while WebDriverAgent starts (no phone needed).
+async function encodeClip(file) {
+  // the download may still be landing: wait until the file is there and its size stops changing
+  let last = -1;
+  for (let i = 0; i < 20; i++) {
+    const n = fs.existsSync(file) ? fs.statSync(file).size : 0;
+    if (n > 0 && n === last) break;
+    last = n; await sleep(500);
+  }
+  if (!(last > 0)) throw new Error("ไม่เจอไฟล์คลิป " + file);
   const src = path.join(PHONE, `clip-${job.id}.mp4`);
-  execFileSync(cfg.ffmpeg || "ffmpeg", ["-y", "-loglevel", "error", "-i", file,
+  await promisify(execFile)(cfg.ffmpeg || "ffmpeg", ["-y", "-loglevel", "error", "-i", file,
     "-map", "0:v:0", "-map", "0:a:0?",
     "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-level", "4.0",
     "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
     "-r", "30", "-fps_mode", "cfr", "-crf", "21", "-maxrate", "6M", "-bufsize", "12M",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-    "-movflags", "+faststart", src], { timeout: 300000 });
+    "-movflags", "+faststart", src], { timeout: 300000 })
+    .catch((e) => { throw new Error("แปลงไฟล์คลิปไม่ได้ (ไฟล์เสีย/ยังโหลดไม่เสร็จ): " + String(e.stderr || e.message).trim().split("\n")[0]); });
+  return src;
+}
+async function dropClip(udid, src) {
   const dest = `Documents/inbox/ap-${job.id}.mp4`;
   const cont = ["--domain-type", "appDataContainer", "--domain-identifier", cfg.dropBundle];
   const run = () => {
@@ -65,8 +79,8 @@ async function dropClip(udid, file) {
   }
   const t0 = Date.now() / 1000 - 5;
   const out = path.join(PHONE, "drop-result.json");
-  for (let i = 0; i < 20; i++) {
-    await sleep(1500);
+  for (let i = 0; i < 30; i++) {
+    await sleep(1000);
     try {
       fs.rmSync(out, { force: true });
       xc(["devicectl", "device", "copy", "from", "--device", udid, ...cont, "--source", "Documents/result.json", "--destination", out]);
@@ -86,33 +100,56 @@ function wdaArgs(udid, action) {
     "-derivedDataPath", path.join(PHONE, "wda-build"), "-allowProvisioningUpdates",
     "DEVELOPMENT_TEAM=" + cfg.team, "PRODUCT_BUNDLE_IDENTIFIER=" + cfg.wdaBundle];
 }
+// WebDriverAgent stays running after a job (detached xcodebuild): starting it costs ~15 s and every start
+// re-enables iOS "automation mode", which asks for the passcode when the phone was locked.
+const WDA_PID = path.join(PHONE, "wda.pid");
+function killOldWDA() {
+  try { process.kill(-Number(fs.readFileSync(WDA_PID, "utf8")), "SIGTERM"); } catch {}
+  try { process.kill(Number(fs.readFileSync(WDA_PID, "utf8")), "SIGTERM"); } catch {}
+  fs.rmSync(WDA_PID, { force: true });
+}
 function startWDA(udid) {
+  killOldWDA();
   const logFile = path.join(PHONE, "wda-run.log");
   fs.writeFileSync(logFile, "");
   const fd = fs.openSync(logFile, "a");
-  const proc = spawn("xcodebuild", wdaArgs(udid, "test-without-building"), { stdio: ["ignore", fd, fd] });
+  const proc = spawn("xcodebuild", wdaArgs(udid, "test-without-building"), { stdio: ["ignore", fd, fd], detached: true });
+  proc.unref();
+  fs.writeFileSync(WDA_PID, String(proc.pid));
   return new Promise((resolve, reject) => {
     const t = setInterval(() => {
       const txt = fs.readFileSync(logFile, "utf8");
       if (/ServerURLHere/.test(txt)) { clearInterval(t); clearTimeout(giveUp); resolve(proc); }
       else if (/Testing failed|\*\* TEST EXECUTE FAILED|BUILD FAILED/.test(txt) || proc.exitCode !== null) {
-        clearInterval(t); clearTimeout(giveUp); proc.kill();
+        clearInterval(t); clearTimeout(giveUp); killOldWDA();
         reject(new Error((txt.match(/(not trusted|expired|Timed out while enabling automation mode|Unable to launch[^\n]*|error:[^\n]*|Locked[^\n]*)/i) || [, "WDA failed"])[1]));
       }
-    }, 1000);
-    const giveUp = setTimeout(() => { clearInterval(t); proc.kill(); reject(new Error("WDA start timeout")); }, 150000);
+    }, 700);
+    const giveUp = setTimeout(() => { clearInterval(t); killOldWDA(); reject(new Error("WDA start timeout")); }, 150000);
   });
 }
-async function wda(udid) {
+async function wda(udid, base) {
+  if (base && await WDA.alive(base)) { log("WDA: reuse"); return; }
   try { return await startWDA(udid); }
   catch (e) {
     log("WDA:", e.message);
     if (/not trusted/i.test(e.message)) throw new Error("iPhone ยังไม่เชื่อถือแอปผู้พัฒนา: ตั้งค่า → ทั่วไป → การจัดการ VPN และอุปกรณ์ → เชื่อถือ");
-    if (/automation mode|Locked/i.test(e.message)) throw new Error("ปลดล็อกจอ iPhone และเปิด ตั้งค่า → นักพัฒนา → Enable UI Automation");
+    if (/automation mode|Locked/i.test(e.message)) throw new Error("ปลดล็อกจอ iPhone (ใส่รหัส) แล้วลองใหม่ — และเปิด ตั้งค่า → นักพัฒนา → Enable UI Automation");
     status("running", "เซ็นตัวควบคุม iPhone ใหม่ (ทุก 7 วัน)…");
     execFileSync("xcodebuild", wdaArgs(udid, "build-for-testing"), { stdio: "ignore", timeout: 900000 });
     return await startWDA(udid);
   }
+}
+// locked phone: wake the screen (passcode keypad) and wait ≤2 min for the owner to unlock it
+async function waitUnlocked(p) {
+  if (!(await p.isLocked())) return;
+  await p.wake();
+  status("running", "🔒 iPhone ล็อกอยู่ — ปลดล็อกจอ (ใส่รหัส) ภายใน 2 นาที แล้วระบบจะทำต่อเอง");
+  for (let i = 0; i < 60; i++) {
+    await sleep(2000);
+    if (!(await p.isLocked())) { await sleep(800); return; }
+  }
+  throw new Error("iPhone ล็อกจออยู่ — ตั้ง ตั้งค่า → จอภาพและความสว่าง → ล็อกอัตโนมัติ → ไม่เลย (ตอนเสียบสายไว้) แล้วลองใหม่");
 }
 
 // ---------- 3. Shopee app ----------
@@ -138,8 +175,8 @@ async function shopee(p) {
   const at = (x, y) => p.tap(x * sx, y * sy);
 
   status("running", "เปิดแอป Shopee…");
-  await p.terminate(SHOPEE); await humanPause(1500);
-  await p.activate(SHOPEE); await humanPause(1500);
+  await p.terminate(SHOPEE); await humanPause(1000);
+  await p.activate(SHOPEE); await humanPause(1200);
   const liveTab = await must(p, [lbl("Live & Video"), 'type == "XCUIElementTypeStaticText" AND label CONTAINS "Video" AND visible == 1'], "แท็บ Live & Video", 20000);
   await humanPause(800);
   // the app may still be starting up and ignore the first tap → tap until the create button shows
@@ -239,7 +276,7 @@ async function shopee(p) {
 
 // ---------- main ----------
 const LOCK = path.join(PHONE, "job.lock");
-let proc = null, p = null, locked = false;
+let p = null, locked = false;
 try {
   try { fs.mkdirSync(LOCK); } catch {
     if (Date.now() - fs.statSync(LOCK).mtimeMs < 15 * 60e3) throw new Error("มีงานโพสต์ iPhone ค้างอยู่ รอให้เสร็จก่อน");
@@ -247,20 +284,23 @@ try {
   locked = true;
   status("running", "หา iPhone…");
   const { udid, tunnelIP } = findPhone();
+  if (!fs.existsSync(job.file)) await sleep(2000);
   if (!fs.existsSync(job.file)) throw new Error("ไม่เจอไฟล์คลิป " + job.file);
-  status("running", "ส่งคลิปเข้าอัลบั้ม iPhone…");
-  await dropClip(udid, job.file);
-  status("running", "เปิดตัวควบคุม iPhone…");
-  proc = await wda(udid);
+  status("running", "เตรียมคลิป + เปิดตัวควบคุม iPhone…");
+  // encode on the Mac while WebDriverAgent starts (or is reused)
+  const base = tunnelIP ? `http://[${tunnelIP}]:8100` : "";
+  const [src] = await Promise.all([encodeClip(job.file), wda(udid, base)]);
   const ip = tunnelIP || findPhone().tunnelIP;
   p = await new WDA(`http://[${ip}]:8100`).open();
+  await waitUnlocked(p);
+  status("running", "ส่งคลิปเข้าอัลบั้ม iPhone…");
+  await dropClip(udid, src);
   const r = await shopee(p);
   status(r.state, r.msg, { product: r.product });
 } catch (e) {
   status("error", String(e.message || e));
 } finally {
-  if (p) await p.close();
-  if (proc) proc.kill();
+  if (p) await p.close();                                // WebDriverAgent itself keeps running for the next job
   if (locked) fs.rmSync(LOCK, { recursive: true, force: true });
   if (job.file.startsWith(path.join(os.homedir(), "Downloads/AutoPostClips/iphone/"))) fs.rmSync(job.file, { force: true });
   fs.rmSync(path.join(PHONE, `clip-${job.id}.mp4`), { force: true });

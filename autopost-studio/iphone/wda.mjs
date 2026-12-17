@@ -35,8 +35,16 @@ export class WDA {
     const v = await this.call("POST", "/session", { capabilities: { alwaysMatch: { shouldWaitForQuiescence: false } } });
     this.sid = v.sessionId || (await this.call("GET", "/status")).sessionId;
     // Shopee pages keep animating (video previews) → never wait for "idle" before an action
-    await this.call("POST", this.s("/appium/settings"), { settings: { waitForIdleTimeout: 0, animationCoolOffTimeout: 0 } }).catch(() => {});
+    // useFirstMatch: stop at the first hit instead of walking the whole screen (much faster finds)
+    await this.call("POST", this.s("/appium/settings"), { settings: { waitForIdleTimeout: 0, animationCoolOffTimeout: 0, useFirstMatch: true } }).catch(() => {});
     return this;
+  }
+  // true while the lock screen / passcode keypad is up
+  async isLocked() { try { return !!(await this.call("GET", "/wda/locked")); } catch { return false; } }
+  // wakes the screen; with a passcode set this only brings up the keypad
+  wake() { return this.call("POST", "/wda/unlock", {}).catch(() => null); }
+  static async alive(base) {
+    try { const r = await fetch(base + "/status", { signal: AbortSignal.timeout(3000) }); return r.ok; } catch { return false; }
   }
   async close() { try { await this.call("DELETE", this.s("")); } catch {} }
   activate(bundleId) { return this.call("POST", this.s("/wda/apps/activate"), { bundleId }); }
