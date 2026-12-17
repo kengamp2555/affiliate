@@ -39,7 +39,7 @@ const geminiURL = (m, method = "generateContent") =>
   `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:${method}`;
 
 // One Gemini text call with the user's key/model. Follows Google's "use models/xxx" hint when a model is retired.
-async function geminiGenerate(parts, generationConfig) {
+async function geminiGenerate(parts, generationConfig, tools) {
   const settings = await geminiSettings();
   const key = (settings.geminiKey || "").trim();
   if (!key) return { error: "ยังไม่ได้ใส่ Gemini API key (แท็บ ⚙️ ตั้งค่า)" };
@@ -49,7 +49,7 @@ async function geminiGenerate(parts, generationConfig) {
     const r = await fetch(geminiURL(m), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig })
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig, ...(tools ? { tools } : {}) })
     });
     return { r, j: await r.json().catch(() => ({})) };
   };
@@ -68,6 +68,35 @@ async function geminiGenerate(parts, generationConfig) {
   if (r.status === 429) return { error: "โควตา Gemini ฟรีเต็มชั่วคราว รอสัก 1 นาทีแล้วกดใหม่" };
   if (!r.ok) return { error: `Gemini ตอบ ${r.status}: ${j?.error?.message || ""}` };
   return { json: j };
+}
+// 📈 trending product search words in Thailand this week. Google Search grounding first (no JSON mode with tools),
+// then the model's own guess when grounding is refused. → {items:[{kw, cat, why, hot}], web} | {error}
+const TREND_CATS = ["อิเล็กทรอนิกส์", "บ้านและครัว", "ความงาม", "แฟชั่น", "แม่และเด็ก", "สุขภาพ/กีฬา", "สัตว์เลี้ยง", "ยานยนต์/เครื่องมือ", "อื่นๆ"];
+async function trendKeywords() {
+  const d = new Date();
+  const today = d.toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const ask = (web) => `วันนี้คือ ${today} (${d.toISOString().slice(0, 10)})
+${web ? "ใช้ Google Search ค้น" : "คาดการณ์"}ว่าสัปดาห์นี้ในประเทศไทย สินค้าอะไรกำลังมาแรง / คนค้นหาและซื้อมากบน Shopee, TikTok Shop, Lazada
+(ดูกระแสโซเชียล ข่าว เทศกาล วันหยุด ฤดูกาล อากาศ แคมเปญลดราคา เช่น 12.12 ปีใหม่ ฯลฯ ที่ตรงกับสัปดาห์นี้)
+ตอบเป็น JSON array อย่างเดียว ไม่มีข้อความอื่น 24-30 รายการ กระจายหลายหมวด เรียงจากมาแรงที่สุด:
+[{"kw":"คำค้นภาษาไทยสั้นๆ 1-4 คำ ที่พิมพ์ค้นใน Shopee แล้วเจอสินค้าได้เลย (ชื่อชนิดสินค้า ไม่ใช่ชื่อข่าว ใส่ชื่อแบรนด์/รุ่นได้ถ้าเป็นกระแสจริง)","cat":"หนึ่งใน ${TREND_CATS.join(" | ")}","why":"เหตุผลสั้นๆ ไม่เกิน 50 ตัวอักษร","hot":3}]
+hot: 3 = มาแรงมาก, 2 = กำลังขึ้น, 1 = ขายดีตามฤดูกาล`;
+  const parse = (g) => {
+    const raw = g?.json?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
+    const m = raw.match(/\[[\s\S]*\]/);
+    let arr; try { arr = JSON.parse(m ? m[0] : raw); } catch (e) { return null; }
+    if (!Array.isArray(arr)) return null;
+    const seen = new Set();
+    return arr.map(t => ({ kw: String(t.kw || "").trim().slice(0, 40), cat: TREND_CATS.includes(t.cat) ? t.cat : "อื่นๆ", why: String(t.why || "").slice(0, 80), hot: Math.min(3, Math.max(1, +t.hot || 1)) }))
+      .filter(t => t.kw && !seen.has(t.kw.toLowerCase()) && seen.add(t.kw.toLowerCase()));
+  };
+  let g = await geminiGenerate([{ text: ask(true) }], { temperature: 0.4 }, [{ google_search: {} }]);
+  let items = !g.error && parse(g);
+  if (items && items.length) return { items, web: true };
+  g = await geminiGenerate([{ text: ask(false) }], { temperature: 0.5, responseMimeType: "application/json" });
+  if (g.error) return { error: g.error };
+  items = parse(g);
+  return items && items.length ? { items, web: false } : { error: "AI ตอบรูปแบบไม่ถูก ลองกด 🔄 ใหม่" };
 }
 const geminiJSONText = (j) => {
   const raw = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";

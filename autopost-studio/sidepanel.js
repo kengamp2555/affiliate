@@ -74,31 +74,6 @@ document.querySelectorAll("nav button").forEach(b => b.addEventListener("click",
 })();
 
 // ---------- 📦 Products ----------
-$("grab").addEventListener("click", async () => {
-  $("grab").disabled = true;
-  msg($("grabMsg"), "กำลังอ่านหน้าสินค้า…");
-  const r = await send({ cmd: "grab" });
-  $("grab").disabled = false;
-  if (r.error) return msg($("grabMsg"), r.error, "err");
-  const p = r.product;
-  // same url, or the same product saved earlier with a wrong / missing page url (affiliate search) → update it
-  const nt = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
-  const dup = products.find(x => x.url.split("?")[0] === p.url.split("?")[0])
-    || products.find(x => nt(x.title) === nt(p.title))
-    || products.find(x => (x.urlBad || !/^https?:/.test(x.url)) && sameProduct(x.title, p.title) && titleWords(x.title).some(w => /\d/.test(w) && /[a-z]/.test(w) && p.title.toLowerCase().includes(w)));
-  if (dup) {
-    if (dup.urlBad) { dup.imagePool = []; delete dup.clipImages; }   // photos fetched from the wrong page
-    Object.assign(dup, { url: p.url, urlBad: "", priceProbed: 0, priceVer: p.infoOk ? 2 : 0, title: p.title, price: p.price || dup.price, priceMax: p.priceMax || "", variants: p.infoOk === false ? (dup.variants ?? null) : (p.variants || []), promo: p.promo || dup.promo,
-      desc: p.desc || dup.desc, images: p.images.length ? p.images : dup.images });
-    msg($("grabMsg"), "อัปเดตสินค้าเดิมแล้ว: " + p.title, "ok");
-  } else {
-    products.unshift({ id: uid(), ...p, priceVer: p.infoOk ? 2 : 0, link: "", captions: {}, addedAt: Date.now() });   // 2 = clip.js PRICE_VER
-    msg($("grabMsg"), "เพิ่มแล้ว: " + p.title, "ok");
-  }
-  await saveProducts();
-  renderProducts();
-});
-
 const picked = new Set();   // product ids ticked for batch work
 const fmtSold = (n) => !n ? "" : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "ล้าน" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "พัน" : String(n);
 function visibleProducts() {
@@ -147,7 +122,7 @@ function renderProducts() {
           <button class="sm" data-act="del" title="ลบ">🗑</button>
         </div>
       </div>
-    </div>`).join("") || '<div class="muted center">ยังไม่มีสินค้า — เปิดหน้าสินค้าแล้วกด ➕ หรือใช้ 🔥 คัดสินค้าขายดี</div>';
+    </div>`).join("") || '<div class="muted center">ยังไม่มีสินค้า — พิมพ์ชื่อสินค้าหรือกดคำค้นมาแรงด้านบน แล้วค้นในหน้า Affiliate</div>';
 }
 function showPickCount() {
   $("bCount").textContent = $("bClipCount").textContent = $("pDelCount").textContent = $("pPickN").textContent = picked.size;
@@ -671,10 +646,47 @@ $("copyInstall").addEventListener("click", (e) => copy("https://kengamp2555.gith
 
 // ---------- Start ----------
 // remember the last choices: search pages, "เอา ลิงก์", filters, sorting, tone, batch options, queue spacing
-rememberUI("panel", ["oSort", "hScroll", "hMinSold", "hMinComm", "hMinP", "hMaxP", "hSort", "pSort", "wTone", "wImg", "bAff", "bSkip", "sGap", "sJit"]);
+rememberUI("panel", ["tCat", "oSort", "hScroll", "hMinSold", "hMinComm", "hMinP", "hMaxP", "hSort", "pSort", "wTone", "wImg", "bAff", "bSkip", "sGap", "sJit"]);
 load().then(() => {
   renderProducts();
   renderSettings();
   renderQueue();
   if (!settings.geminiKey) msg($("grabMsg"), "เริ่มต้น: ใส่ Gemini API key ในแท็บ ⚙️ เพื่อให้ AI เขียนแคปชันได้");
+  loadTrends(false);
+});
+// open ready to type
+window.focus(); $("oKey").focus();
+setTimeout(() => { if (document.activeElement !== $("oKey") && $("tab-products").offsetParent) $("oKey").focus(); }, 300);
+
+// ---------- 📈 trending search words this week (Gemini + Google Search, cached 3 days) ----------
+let trends = null;
+function renderTrends() {
+  const cat = $("tCat").value;
+  const list = (trends?.items || []).filter(t => !cat || t.cat === cat);
+  $("tSrc").textContent = trends ? `· ${trends.web ? "🌐 จาก Google" : "🤖 AI คาดการณ์"} ${new Date(trends.at).toLocaleDateString("th-TH", { day: "numeric", month: "short" })}` : "";
+  $("tList").innerHTML = list.map(t => `<button class="h${t.hot || 1}" data-kw="${esc(t.kw)}" title="${esc((t.cat ? t.cat + " · " : "") + (t.why || ""))}">${t.hot >= 3 ? "🔥" : ""}${esc(t.kw)}</button>`).join("")
+    || (trends ? `<span class="muted small">ไม่มีคำในหมวดนี้</span>` : "");
+}
+async function loadTrends(force) {
+  const { trendCache } = await chrome.storage.local.get("trendCache");
+  if (trendCache) { trends = trendCache; renderTrends(); }
+  if (!force && trendCache && Date.now() - trendCache.at < 3 * 864e5) return;
+  if (!settings.geminiKey) return msg($("tMsg"), "ใส่ Gemini API key ในแท็บ ⚙️ ก่อน ถึงจะดูคำค้นมาแรงได้", "err");
+  $("tRefresh").disabled = true;
+  msg($("tMsg"), "กำลังค้นเทรนด์สินค้าสัปดาห์นี้จาก Google…");
+  const r = await trendKeywords();
+  $("tRefresh").disabled = false;
+  if (r.error) return msg($("tMsg"), r.error, "err");
+  trends = { at: Date.now(), web: r.web, items: r.items };
+  await chrome.storage.local.set({ trendCache: trends });
+  msg($("tMsg"), "");
+  renderTrends();
+}
+$("tCat").addEventListener("change", renderTrends);
+$("tRefresh").addEventListener("click", () => loadTrends(true));
+$("tList").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-kw]");
+  if (!b) return;
+  $("oKey").value = b.dataset.kw;
+  affPortalSearch();
 });

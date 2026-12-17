@@ -67,3 +67,8 @@ details.card[open] > summary::before { content: "▾ "; }
 .made-note { margin: 4px 0 2px; font-size: 12px; font-weight: 600; color: #166534; background: #dcfce7; border-radius: 6px; padding: 2px 8px; display: inline-block; }
 button.danger { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; white-space: nowrap; }
 #pPickBar[hidden] { display: none; }
+.trends { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0; }
+.trends button { padding: 3px 9px; border-radius: 99px; font-size: 12px; background: #fff; }
+.trends button.h3 { border-color: #f97316; background: #fff7ed; }
+.trends button.h2 { border-color: #fdba74; }
+.trends button:hover { background: var(--pri); color: #fff; border-color: var(--pri); }

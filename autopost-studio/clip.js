@@ -211,12 +211,12 @@ async function readProductPage() {
     wrong.push(`${url === P.link ? "ลิงก์ Affiliate" : "ลิงก์หน้าสินค้า"} เปิดได้ "${r.product.title.slice(0, 60)}"`);
     if (url === P.url) await patchProduct(P.id, { urlBad: r.product.title.slice(0, 80) });
   }
-  if (wrong.length) return { error: `⚠️ หน้าที่เปิดได้ไม่ใช่สินค้านี้ — ${wrong.join(" และ ")} — ไม่ได้ใช้ราคา/รูปจากหน้านั้น. แก้: เปิดหน้าสินค้าที่ถูกใน Shopee แล้วกด ➕ ในแผง (ระบบจะแก้ลิงก์ให้)${wrong.some(w => w.startsWith("ลิงก์ Affiliate")) ? " และกด 🔗 สร้างลิงก์ใหม่" : ""}`, wrongPage: true };
-  return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง" };
+  if (wrong.length) return { error: `⚠️ หน้าที่เปิดได้ไม่ใช่สินค้านี้ — ${wrong.join(" และ ")} — ไม่ได้ใช้ราคา/รูปจากหน้านั้น. แก้: ลบสินค้านี้ในคลัง แล้วค้นเพิ่มใหม่จากหน้า Affiliate (🔎 ในแผง)${wrong.some(w => w.startsWith("ลิงก์ Affiliate")) ? " และกด 🔗 สร้างลิงก์ใหม่" : ""}`, wrongPage: true };
+  return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือค้นเพิ่มใหม่จากหน้า Affiliate (🔎 ในแผง)" };
 }
 // Open the product page, collect its photos, then auto-pick (or let the user tick)
 async function grabMore() {
-  if (!/^https?:/.test(P.url || "") && !/^https?:/.test(P.link || "")) return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือเปิดหน้าสินค้าแล้วกด ➕ ในแผง" };
+  if (!/^https?:/.test(P.url || "") && !/^https?:/.test(P.link || "")) return { error: "สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เพิ่มรูปจากเครื่องแทน หรือค้นเพิ่มใหม่จากหน้า Affiliate (🔎 ในแผง)" };
   const r = await readProductPage();
   const got = r?.product?.allImages || r?.product?.images || [];
   if (r?.error || !got.length) return { error: r?.error || "ไม่เจอรูปในหน้าสินค้า" };
@@ -531,7 +531,7 @@ $("editPrice").addEventListener("click", async () => {
 });
 $("chkPrice").addEventListener("click", async () => {
   if (!P) return;
-  if (!/^https?:/.test(P.url || "")) return msg("สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — เปิดหน้าสินค้าใน Shopee แล้วกด ➕ ในแผงเพื่อให้อ่านตัวเลือกได้", "err");
+  if (!/^https?:/.test(P.url || "")) return msg("สินค้านี้ไม่มีลิงก์หน้าสินค้า (มาจากหน้า Affiliate) — ค้นเพิ่มใหม่จากหน้า Affiliate (🔎 ในแผง) หรือกด ✏️ ใส่ราคาเอง", "err");
   $("chkPrice").disabled = true; msg("กำลังเปิดหน้าสินค้าเบื้องหลังเพื่ออ่านราคา/ตัวเลือก/โปร…");
   const r = await checkPrice(true);
   $("chkPrice").disabled = false;

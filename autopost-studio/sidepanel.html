@@ -29,15 +29,27 @@
 
 <!-- 📦 Products -->
 <section id="tab-products">
-  <button id="grab" class="btn big">➕ ดึงสินค้าจากแท็บที่เปิดอยู่</button>
-  <div class="muted small">รองรับ Shopee, TikTok Shop, Lazada และเว็บที่มีข้อมูลสินค้ามาตรฐาน</div>
   <div id="grabMsg" class="msg"></div>
 
-  <details id="hot" class="card">
+  <details id="hot" class="card" open>
     <summary><b>🔥 หาสินค้าขายดี / ค่าคอมสูง</b></summary>
     <div class="card" style="background:#faf5ff">
       <b>💰 ค้นสินค้าใน Shopee Affiliate</b>
-      <input id="oKey" placeholder="พิมพ์ชื่อสินค้า เช่น แก้วเก็บความเย็น (Enter)">
+      <input id="oKey" placeholder="พิมพ์ชื่อสินค้า เช่น แก้วเก็บความเย็น (Enter)" autofocus>
+      <div id="trendBox">
+        <div class="row between">
+          <b class="small">📈 คำค้นมาแรงสัปดาห์นี้ <span id="tSrc" class="muted"></span></b>
+          <div class="row" style="align-items:center">
+            <select id="tCat" class="sm" style="width:auto">
+              <option value="">ทุกหมวด</option><option>อิเล็กทรอนิกส์</option><option>บ้านและครัว</option><option>ความงาม</option>
+              <option>แฟชั่น</option><option>แม่และเด็ก</option><option>สุขภาพ/กีฬา</option><option>สัตว์เลี้ยง</option><option>ยานยนต์/เครื่องมือ</option><option>อื่นๆ</option>
+            </select>
+            <button id="tRefresh" class="ghost sm" title="ค้นเทรนด์ใหม่จาก Google">🔄</button>
+          </div>
+        </div>
+        <div id="tList" class="trends"></div>
+        <div id="tMsg" class="msg"></div>
+      </div>
       <div class="row">
         <button id="oSearch" class="btn grow">🔎 1. ค้นหาในหน้า Affiliate</button>
         <button id="oStop" hidden>⏹ หยุด</button>

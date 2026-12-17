@@ -306,7 +306,7 @@ async function grabUrl(url) {
         best.price = String(v.lo); best.priceMax = v.hi > v.lo ? String(v.hi) : ""; best.priceProbed = v.n; best.priceSuspect = false;
       }
     }
-    return best ? { product: best } : { error: "อ่านหน้าสินค้าไม่ได้ (Shopee อาจให้ล็อกอินหรือยืนยันตัวตน) ลองเปิดหน้าสินค้าเองแล้วกด ➕ ในแผง" };
+    return best ? { product: best } : { error: "อ่านหน้าสินค้าไม่ได้ (Shopee อาจให้ล็อกอินหรือยืนยันตัวตน) ลองเปิดหน้าสินค้าเองในแท็บใหม่ แล้วกด 🔄 อีกครั้ง" };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
   }
