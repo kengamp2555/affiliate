@@ -265,43 +265,30 @@ for (const id of ["imgMode", "imgCount"]) $(id).addEventListener("change", async
 // ---------- 🧑 presenter clips made in Google Flow (kept per product in IndexedDB "autopost-flow") ----------
 let flowVids = [];   // [{id, name, el, src, on, full}] of the current product
 let flowPrompts = [];
-function flowDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open("autopost-flow", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("vids", { keyPath: "id" });
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-async function flowTx(mode, fn) {
-  const db = await flowDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("vids", mode);
-    const out = fn(tx.objectStore("vids"));
-    tx.oncomplete = () => { db.close(); resolve(out?.result); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  });
-}
 async function videoEl(blob) {
   const el = document.createElement("video");
   el.src = URL.createObjectURL(blob); el.muted = true; el.playsInline = true; el.loop = true; el.preload = "auto";
   await new Promise(r => { el.onloadeddata = r; el.onerror = r; setTimeout(r, 8000); });
   return el.videoWidth ? el : null;
 }
+let flowLoadSeq = 0;
 async function loadFlowVids(pid) {
-  for (const v of flowVids) URL.revokeObjectURL(v.src);
-  flowVids = [];
+  const seq = ++flowLoadSeq;    // two loads at once (flowReady + the button) must not add the clips twice
   const all = ((await flowTx("readonly", st => st.getAll()).catch(() => [])) || []).filter(r => r.pid === pid).sort((a, b) => a.at - b.at);
+  const out = [];
   for (const r of all) {
     const el = await videoEl(r.blob);
-    if (el) flowVids.push({ id: r.id, name: r.name, el, src: el.src, on: r.on !== false, full: el.videoHeight >= el.videoWidth, kind: "video", flow: true });
+    if (el) out.push({ id: r.id, name: r.name, el, src: el.src, on: r.on !== false, full: el.videoHeight >= el.videoWidth, kind: "video", flow: true });
   }
+  if (seq !== flowLoadSeq) { out.forEach(v => URL.revokeObjectURL(v.src)); return; }
+  for (const v of flowVids) URL.revokeObjectURL(v.src);
+  flowVids = out;
   renderFlow();
 }
 function renderFlow() {
   $("flowList").innerHTML = flowVids.map((v, i) => `<span class="song ${v.on ? "" : "off"}" data-i="${i}"><span class="t" title="คลิกเพื่อเปิด/ปิดการใช้คลิปนี้">${v.on ? "✅" : "⬜"} 🧑 ${esc(v.name.slice(0, 28))}${v.full ? "" : " ⚠️แนวนอน"} (${v.el.duration ? v.el.duration.toFixed(0) + " วิ" : ""})</span><button class="x" data-del="${i}" title="ลบคลิปนี้">✕</button></span>`).join("")
     || `<span class="muted small">ยังไม่มีคลิปคนสำหรับสินค้านี้</span>`;
-  $("flowPrompts").innerHTML = flowPrompts.map((x, i) => `<div class="fp"><div class="row between"><b class="small">${i + 1}. ${esc(x.name)}</b><button class="sm" data-copy="${i}">📋 คัดลอก</button></div><textarea data-p="${i}">${esc(x.prompt)}</textarea></div>`).join("");
+  $("flowPrompts").innerHTML = flowPrompts.map((x, i) => `<div class="fp"><div class="row between"><b class="small">${i + 1}. ${esc(x.name)}</b><span><button class="sm" data-send="${i}">🚀 ส่งอันนี้ไป Flow</button> <button class="sm" data-copy="${i}">📋 คัดลอก</button></span></div><textarea data-p="${i}">${esc(x.prompt)}</textarea></div>`).join("");
   drawFrame(0.6);
 }
 async function addFlowFiles(files) {
@@ -312,13 +299,9 @@ async function addFlowFiles(files) {
     const el = await videoEl(f);
     if (!el) { bad++; continue; }
     URL.revokeObjectURL(el.src);
-    const rec = { id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: P.id, name: f.name, blob: f, on: true, at: Date.now() };
-    await flowTx("readwrite", st => st.put(rec));
+    await flowPut({ id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: P.id, name: f.name, blob: f, on: true, at: Date.now() });
     n++;
   }
-  // keep the store small: the newest 60 clips
-  const all = (await flowTx("readonly", st => st.getAll())) || [];
-  for (const r of all.sort((a, b) => b.at - a.at).slice(60)) await flowTx("readwrite", st => st.delete(r.id));
   await loadFlowVids(P.id);
   const land = flowVids.some(v => !v.full);
   msg(n ? `ใส่คลิปคนแล้ว ${n} คลิป — กด ▶️ ดูตัวอย่าง${land ? " • ⚠️ มีคลิปแนวนอน จะถูกครอปเป็นกรอบสี่เหลี่ยม (ใน Flow ตั้ง 9:16 จะเต็มจอ)" : ""}${bad ? ` • ข้ามไฟล์ที่ไม่ใช่วิดีโอ ${bad} ไฟล์` : ""}` : "ไม่มีไฟล์วิดีโอที่ใช้ได้", n ? "ok" : "err");
@@ -343,6 +326,8 @@ $("flowList").addEventListener("click", async (e) => {
   renderFlow();
 });
 $("flowPrompts").addEventListener("click", async (e) => {
+  const sd = e.target.closest("[data-send]");
+  if (sd) return flowRunUI(flowPrompts[+sd.dataset.send].prompt);
   const b = e.target.closest("[data-copy]");
   if (!b) return;
   const ta = $("flowPrompts").querySelector(`[data-p="${b.dataset.copy}"]`);
@@ -375,7 +360,42 @@ $("flowCover").addEventListener("click", async () => {
   } catch (e) { msg("บันทึกรูปไม่ได้: " + e.message, "err"); }
   setTimeout(() => URL.revokeObjectURL(url), 60e3);
 });
-$("flowOpen").addEventListener("click", () => window.open("https://labs.google/flow", "_blank"));
+// 🚀 auto: prompt → Flow tab (flow-auto.js drives it) → the video comes back through background "flowReady"
+const flowWaiters = new Map();
+chrome.runtime.onMessage.addListener((m) => {
+  if (m?.cmd !== "flowReady") return;
+  flowWaiters.get(m.jobId)?.(m);
+  flowWaiters.delete(m.jobId);
+  if (!m.error && P?.id === m.pid) loadFlowVids(P.id);
+});
+async function flowMake(prompt, closeAfter) {
+  if (!prompt) {
+    const r = await writeFlowPrompts(P, { who: $("flowWho").value });
+    flowPrompts = r.error ? templateFlowPrompts(P, $("flowWho").value) : r.prompts;
+    renderFlow();
+    prompt = flowPrompts[0].prompt;
+  }
+  const photos = media.filter(m => m.kind === "img" && m.on && /^(https?:|data:image\/)/.test(m.src)).map(m => m.src);
+  const imgs = (photos.length ? photos : (P.images || [])).slice(0, $("flowMode").value === "frames" ? 1 : 3);
+  const r = await send({ cmd: "flowSend", pid: P.id, title: P.title, prompt, images: imgs, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
+  if (!r?.ok) return { error: r?.error || "ส่งงานไป Flow ไม่ได้" };
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { flowWaiters.delete(r.jobId); resolve({ error: "รอคลิปจาก Flow เกิน 15 นาที" }); }, 16 * 60e3);
+    flowWaiters.set(r.jobId, (m) => { clearTimeout(t); resolve(m); });
+  });
+}
+async function flowRunUI(prompt) {
+  if (!P) return;
+  $("flowRun").disabled = true;
+  msg("🚀 กำลังส่งงานไป Google Flow… ดูความคืบหน้าในกล่องมุมล่างซ้ายของแท็บ Flow (ปล่อยไว้ได้ เสร็จแล้วระบบดึงคลิปกลับมาเอง)");
+  const r = await flowMake(prompt, false);
+  $("flowRun").disabled = false;
+  if (r.error) return msg("🧑 Flow: " + r.error, "err");
+  await loadFlowVids(P.id);
+  msg("✅ ได้คลิปคนจาก Flow แล้ว — ดูให้ดีว่าสินค้าหน้าตาเหมือนจริง แล้วกด ▶️ ดูตัวอย่าง / 🎬 สร้างคลิป", "ok");
+}
+$("flowRun").addEventListener("click", () => flowRunUI(""));
+$("flowOpen").addEventListener("click", () => window.open("https://flow.google.com/", "_blank"));
 
 // ---------- script editor ----------
 function renderScript() {
@@ -1134,6 +1154,12 @@ $("auto").addEventListener("click", async () => {
       const g = await grabMore();
       if (g.error) notes.push(P.title.slice(0, 30) + ": ดึงรูปเพิ่มไม่ได้ (" + g.error + ")");
     }
+    if ($("flowInAuto").checked && !flowVids.length && !stopAll) {
+      msg(tag + "🧑 กำลังทำคลิปคนใน Google Flow (1–3 นาที)…");
+      const f = await flowMake("", true);
+      if (f.error) notes.push(P.title.slice(0, 30) + ": ไม่ได้คลิปคน (" + f.error + ") — ใช้รูปอย่างเดียว");
+      else await loadFlowVids(P.id);
+    }
     msg(tag + "AI กำลังเขียนสคริปต์: " + P.title.slice(0, 40));
     const r = await aiScript();
     if (r.error) { S = templateClipScript(P, { promo: promoOpts() }); renderScript(); notes.push(P.title.slice(0, 30) + ": ใช้แม่แบบแทน AI (" + r.error + ")"); }
@@ -1169,7 +1195,7 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");

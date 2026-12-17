@@ -33,6 +33,29 @@ async function pruneClips(keep = 40) {
   const old = (all || []).sort((a, b) => b.at - a.at).slice(keep);
   for (const c of old) await delClip(c.id);
 }
+// 🧑 presenter clips made in Google Flow, per product: {id, pid, name, blob, on, at}
+function flowDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("autopost-flow", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("vids", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function flowTx(mode, fn) {
+  const db = await flowDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("vids", mode);
+    const out = fn(tx.objectStore("vids"));
+    tx.oncomplete = () => { db.close(); resolve(out?.result); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function flowPut(rec) {
+  await flowTx("readwrite", st => st.put(rec));
+  const all = (await flowTx("readonly", st => st.getAll())) || [];
+  for (const r of all.sort((a, b) => b.at - a.at).slice(60)) await flowTx("readwrite", st => st.delete(r.id));
+}
 const clipPostText = (c) => [c.caption || "", c.link ? "🛒 " + c.link : ""].filter(Boolean).join("\n\n");
 
 // ---------- 📱 Telegram (bot sends the clip to the owner's phone → share into the Shopee app) ----------

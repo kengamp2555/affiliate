@@ -410,6 +410,67 @@ async function makeAffiliateLink(url, subId) {
   }
 }
 
+// ---------- 🧑 Google Flow presenter clips ----------
+// The clip page sends {pid, title, prompt, images, mode, model, autoGenerate, closeAfter}; photos are fetched here
+// (host permissions), the job goes to storage.local apFlowJob and flow-auto.js (content script on Flow) runs it,
+// then reports {cmd:"flowVideo", jobId, url|dataUrl|error}. The video is stored with the product (IndexedDB
+// "autopost-flow") and the clip page gets {cmd:"flowReady", jobId, pid, error?}.
+async function toDataUrl(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return `data:${blob.type || "image/jpeg"};base64,${btoa(bin)}`;
+}
+async function flowSend(msg, sender) {
+  const id = "j" + Date.now().toString(36), images = [];
+  for (let i = 0; i < msg.images.length; i++) {
+    try {
+      const r = await fetch(msg.images[i]);
+      if (!r.ok) continue;
+      const b = await r.blob();
+      if (!/^image\//.test(b.type)) continue;
+      const ext = /png/.test(b.type) ? "png" : /webp/.test(b.type) ? "webp" : "jpg";
+      images.push({ name: `autopost_${id}_${i + 1}.${ext}`, type: b.type, dataUrl: await toDataUrl(b) });
+    } catch (e) { /* skip this photo */ }
+  }
+  if (!images.length) return { error: "โหลดรูปสินค้าไม่ได้ — กด 📥 ดึงรูปจากหน้าสินค้าก่อน" };
+  const job = { id, at: Date.now(), pid: msg.pid, title: msg.title || "", prompt: msg.prompt, images, mode: msg.mode || "ingredients",
+    model: msg.model || "veo-lite", autoGenerate: msg.autoGenerate !== false };
+  const tab = await chrome.tabs.create({ url: "https://flow.google.com/", active: true });
+  await chrome.storage.local.set({ apFlowJob: job, apFlowLast: { id, pid: msg.pid, title: msg.title || "", at: Date.now() } });
+  const { flowJobs = {} } = await chrome.storage.session.get("flowJobs");
+  flowJobs[id] = { pid: msg.pid, title: msg.title || "", tabId: tab.id, clipTab: sender.tab?.id, closeAfter: !!msg.closeAfter };
+  await chrome.storage.session.set({ flowJobs });
+  return { ok: true, jobId: id };
+}
+async function flowVideo(msg, sender) {
+  const { flowJobs = {}, } = await chrome.storage.session.get("flowJobs");
+  let j = flowJobs[msg.jobId];
+  if (!j) { const { apFlowLast } = await chrome.storage.local.get("apFlowLast"); if (apFlowLast?.id === msg.jobId) j = { pid: apFlowLast.pid, title: apFlowLast.title }; }
+  if (!j) return { error: "ไม่รู้ว่าวิดีโอนี้เป็นของสินค้าไหน — ส่งงานจากหน้าทำคลิปใหม่" };
+  const tell = (extra) => chrome.runtime.sendMessage({ cmd: "flowReady", jobId: msg.jobId, pid: j.pid, ...extra }).catch(() => {});
+  if (msg.error) {
+    tell({ error: msg.error });
+    chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "🧑 Flow: ทำคลิปคนไม่สำเร็จ", message: `${j.title.slice(0, 40)}\n${msg.error}` });
+    return { ok: true };
+  }
+  try {
+    const r = await fetch(msg.dataUrl || msg.url, { credentials: "include" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    let blob = await r.blob();
+    if (blob.size < 10000) throw new Error("ไฟล์วิดีโอเล็กผิดปกติ");
+    if (!/^video\//.test(blob.type)) blob = new Blob([blob], { type: "video/mp4" });
+    await flowPut({ id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: j.pid, name: `Flow ${new Date().toLocaleString("th-TH").slice(0, 16)}`, blob, on: true, at: Date.now() });
+  } catch (e) { tell({ error: "ดึงวิดีโอจาก Flow ไม่ได้: " + e.message }); return { error: e.message }; }
+  tell({});
+  delete flowJobs[msg.jobId];
+  await chrome.storage.session.set({ flowJobs });
+  if (j.closeAfter && sender.tab?.id) chrome.tabs.remove(sender.tab.id).catch(() => {});
+  if (j.clipTab) chrome.tabs.update(j.clipTab, { active: true }).catch(() => {});
+  else chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "🧑 ได้คลิปคนจาก Flow แล้ว", message: j.title.slice(0, 60) });
+  return { ok: true };
+}
+
 // ---------- Messages from the side panel ----------
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
@@ -423,6 +484,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             title: "⚠️ Reels: ยังไม่ได้ใส่ลิงก์สินค้า", message: msg.error + "\nดูวิธีทำต่อในกล่องมุมขวาบนของหน้า Facebook" });
         return { ok: true };
       }
+      case "flowSend": return flowSend(msg, sender);
+      case "flowVideo": return flowVideo(msg, sender);
       case "openClip": return chrome.tabs.create({ url: "clip.html" + (msg.ids?.length ? "?ids=" + msg.ids.join(",") : "") }).then(() => ({ ok: true }));
       case "scan": return scanActiveTab(msg.scrolls);
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);

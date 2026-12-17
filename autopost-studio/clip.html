@@ -40,20 +40,25 @@
 
     <div class="card" id="flowCard">
       <div class="row between"><b>🧑 คนนำเสนอสินค้า (คลิป AI จาก Google Flow)</b><span class="muted small">ฟรี 50 เครดิต/วัน ≈ 5 คลิป (Veo Lite)</span></div>
-      <ol class="steps muted small">
-        <li>กด ✍️ ให้ AI เขียนคำสั่ง และ 💾 บันทึกรูปปก</li>
-        <li>กด 🌐 เปิด Google Flow → สร้างโปรเจกต์ → เลือกแบบที่ใส่รูปได้ (Frames / Ingredients to Video) → ใส่รูปปก → ตั้ง <b>แนวตั้ง 9:16</b> + รุ่น <b>Veo Lite</b> (ประหยัดเครดิต) → วางคำสั่ง (📋) → สร้าง</li>
-        <li>ได้คลิปที่สินค้าหน้าตาเหมือนจริง → ดาวน์โหลด → กด ➕ ใส่คลิปจาก Flow (หรือลากไฟล์มาวางที่กล่องนี้) — ระบบจำคลิปไว้กับสินค้านี้ ใช้ตอน ⚡ อัตโนมัติด้วย</li>
-      </ol>
+      <div class="muted small">กด 🚀 แล้วระบบทำให้เอง: AI เขียนคำสั่ง → เปิด Google Flow → สร้างโปรเจกต์ → ตั้ง Veo Lite · 9:16 → ใส่รูปสินค้า → ใส่คำสั่ง → กดเจน → รอคลิปเสร็จ → ดึงคลิปกลับมาใส่สินค้านี้ (ต้องล็อกอิน Google ใน Flow ไว้ก่อน 1 ครั้ง)</div>
       <div class="row" style="flex-wrap:wrap">
-        <select id="flowWho" style="width:auto"><option value="woman">ผู้หญิง</option><option value="man">ผู้ชาย</option><option value="hands">เห็นแค่มือ</option></select>
+        <div><label>คนในคลิป</label><select id="flowWho" style="width:auto"><option value="woman">ผู้หญิง</option><option value="man">ผู้ชาย</option><option value="hands">เห็นแค่มือ</option></select></div>
+        <div><label>ใส่รูปสินค้าแบบ</label><select id="flowMode" style="width:auto"><option value="ingredients">Ingredients (คนถือสินค้า)</option><option value="frames">ภาพแรก = รูปสินค้า (เหมือนจริงที่สุด)</option></select></div>
+        <div><label>รุ่น</label><select id="flowModel" style="width:auto"><option value="veo-lite">Veo Lite (ประหยัด)</option><option value="veo-fast">Veo Fast</option></select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="flowGo" checked> กด "เจน" ให้เลย (ไม่ติ๊ก = ใส่ให้ครบแล้วรอฉันตรวจและกดเอง ระบบยังรอรับคลิปให้)</label>
+      <label class="check"><input type="checkbox" id="flowInAuto"> ⚡ ทำให้อัตโนมัติ: สินค้าที่ยังไม่มีคลิปคน ให้เจนใน Flow ก่อนทำคลิป (ใช้เครดิตชิ้นละ 1 คลิป)</label>
+      <button id="flowRun" class="btn">🚀 ทำคลิปคนใน Google Flow ให้อัตโนมัติ</button>
+      <details class="small"><summary>ทำเอง / แก้คำสั่ง</summary>
+      <div class="row" style="flex-wrap:wrap">
         <button id="flowWrite" class="sm">✍️ AI เขียนคำสั่ง</button>
         <button id="flowCover" class="sm" title="บันทึกรูปปกไว้ที่ Downloads/AutoPostClips/flow แล้วคัดลอกรูปไว้ด้วย">💾 บันทึกรูปปก</button>
         <button id="flowOpen" class="sm">🌐 เปิด Google Flow</button>
       </div>
       <div id="flowPrompts"></div>
+      </details>
       <div class="row" style="flex-wrap:wrap">
-        <label class="sm btnlike">➕ ใส่คลิปจาก Flow<input type="file" id="flowFile" accept="video/*" multiple hidden></label>
+        <label class="sm btnlike">➕ ใส่คลิปจากเครื่อง<input type="file" id="flowFile" accept="video/*" multiple hidden></label>
         <div class="grow"><label>ใส่คลิปคนตรงไหน</label>
           <select id="flowPlace"><option value="first">ฉากเปิด (hook)</option><option value="ends">ฉากเปิด + ฉากก่อนจบ</option><option value="mix">สลับกับรูปสินค้า</option></select></div>
       </div>
