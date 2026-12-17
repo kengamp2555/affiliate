@@ -335,10 +335,10 @@ const OFFER_URL = "https://affiliate.shopee.co.th/offer/product_offer";
 async function runAffSearch(tabId, keyword, pages, getLinks, onlyChecked) {
   try {
     const [res] = await chrome.scripting.executeScript({
-      target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages ?? 1, !!getLinks, !!onlyChecked]
+      target: { tabId }, world: "MAIN", func: affSearchInPage, args: [keyword, pages ?? 1, !!getLinks, onlyChecked === "marked" ? "marked" : !!onlyChecked]
     });
     const r = res?.result || { error: "ไม่ได้ผลลัพธ์" };
-    if (r.items && !r.items.length && !r.stopped && !r.searched) return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
+    if (r.items && !r.items.length && !r.stopped && !r.searched && onlyChecked !== "marked") return { error: "ไม่เจอสินค้า ลองคำค้นอื่น" };
     return r;
   } catch (e) {
     return { error: "อ่านหน้า Shopee Affiliate ไม่ได้: " + (e.message || e) };
@@ -357,6 +357,26 @@ async function affPicked() {
     : (await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/offer/*" }))[0];
   if (!tab) return { error: "เปิดหน้า affiliate.shopee.co.th → ข้อเสนอ ผลิตภัณฑ์ แล้วติ๊กสินค้าที่ต้องการก่อน" };
   return runAffSearch(tab.id, null, 1, true, true);
+}
+// ➕ เข้าคลัง on a portal card (aff-cards.js): read the marked card(s) with their link and add them to the product list.
+// One at a time (each run opens the "เอา ลิงก์" pop-up).
+let affAddChain = Promise.resolve();
+function affAddCard(tabId) {
+  const run = affAddChain.then(async () => {
+    const r = await runAffSearch(tabId, null, 1, true, "marked");
+    if (r.error && !r.items) return r;
+    const items = r.items || [];
+    if (!items.length) return { ok: true, added: 0 };
+    const { products = [] } = await chrome.storage.local.get("products");
+    const nt = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const add = items.filter(i => !products.some(p => p.url.split("?")[0] === i.url.split("?")[0] || nt(p.title) === nt(i.title)));
+    const now = Date.now();
+    add.forEach((i, n) => products.unshift({ id: now.toString(36) + Math.random().toString(36).slice(2, 6), desc: "", link: "", captions: {}, ...i, addedAt: now + n }));
+    if (add.length) await chrome.storage.local.set({ products });
+    return { ok: true, added: add.length, dup: !add.length, noLink: add.length && !add[0].link, title: items[0].title };
+  });
+  affAddChain = run.catch(() => {});
+  return run;
 }
 async function affSearch(keyword, pages, getLinks) {
   let [tab] = await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/offer/product_offer*" });
@@ -496,6 +516,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "offers": return searchOffers(msg.keyword, msg.sort, msg.page);
       case "affSearch": return affSearch(msg.keyword, msg.pages, msg.getLinks);
       case "affPicked": return affPicked();
+      case "affAddCard": return sender.tab ? affAddCard(sender.tab.id) : { error: "no tab" };
       case "affStop": return affStop();
       case "aff": return makeAffiliateLink(msg.url, msg.subId);
       case "write": return writeCaptions(msg.product, msg.opts);

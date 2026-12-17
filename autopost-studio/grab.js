@@ -297,7 +297,7 @@ async function affSearchInPage(keyword, pages, getLinks, onlyChecked) {
     // first ฿ amount that is not a commission / discount figure ("ค่าคอม ฿5", "ลด ฿10")
     const price = [...text.matchAll(/฿\s*([\d,]+(?:\.\d+)?)/g)].find(m => !/คอม|commission|ลด|off|ประหยัด/i.test(text.slice(Math.max(0, m.index - 20), m.index)));
     const sold = /ขายได้\s*([\d.,]+)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/i.exec(text) || /([\d.,]+)\s*(k|m)?\+?\s*sold/i.exec(text);
-    const title = lines.filter(l => !/฿|อัตราค่าคอม|ขายได้|EXTRA\s*COMM|เอา\s*ลิงก์|^ลด$|^\d+%$|^mall$|ร้านแนะนำ|commission|sold|get link/i.test(l))
+    const title = lines.filter(l => !/฿|อัตราค่าคอม|ขายได้|EXTRA\s*COMM|เอา\s*ลิงก์|เข้าคลัง|ในคลัง|มีแล้ว|ลองใหม่|^ลด$|^\d+%$|^mall$|ร้านแนะนำ|commission|sold|get link/i.test(l))
       .sort((a, b) => b.length - a.length)[0] || "";
     // Real product image: lazy-loaded pictures keep their URL in data-src until scrolled into view;
     // the placeholder / promo frame is the same picture on many cards (commonSrc), so skip it.
@@ -375,16 +375,16 @@ async function affSearchInPage(keyword, pages, getLinks, onlyChecked) {
   }
   const best = new Map();
   // Scroll every card into view, wait until a picture has loaded (≤1.2 s), remember what it showed
-  async function loadImages() {
+  async function loadImages(only) {             // only = just these cards (➕ เข้าคลัง: no scrolling through the page)
     const list = cards();
     const tally = new Map();
     const countPics = () => { tally.clear(); for (const c of list) new Set([...c.querySelectorAll("img")].map(i => i.currentSrc || i.src)).forEach(u => tally.set(u, (tally.get(u) || 0) + 1));
       placeholders = new Set([...placeholders, ...[...tally].filter(([u, n]) => n >= 3).map(([u]) => u)]); };
     countPics();
-    for (const [n, c] of list.entries()) {
+    for (const [n, c] of (only || list).entries()) {
       if (stopped()) break;
       if (n % 4 === 3) countPics();
-      c.scrollIntoView({ block: "center" });
+      c.scrollIntoView({ block: only ? "nearest" : "center" });
       for (let t = 0; t < 12 && !loaded(c); t++) await sleep(100);
       seen.set(c, [...new Set([...(seen.get(c) || []), ...cardPics(c)])]);
       const b = bestPic(c);
@@ -441,13 +441,17 @@ async function affSearchInPage(keyword, pages, getLinks, onlyChecked) {
   if (pages === 0) return { items: [], searched: true, count: cards().length };   // search only: the owner ticks cards himself
 
   // ✅ only the cards the owner ticked on the portal page itself (the card's own checkbox), current page only
-  const isTicked = (c) => !!c.querySelector('input[type=checkbox]:checked, .ant-checkbox-checked, .ant-checkbox-wrapper-checked, [role=checkbox][aria-checked=true]');
+  // onlyChecked "marked" = the cards whose ➕ เข้าคลัง button (aff-cards.js) was pressed
+  const isTicked = onlyChecked === "marked" ? (c) => !!c.querySelector("[data-ap-pick]")
+    : (c) => !!c.querySelector('input[type=checkbox]:checked, .ant-checkbox-checked, .ant-checkbox-wrapper-checked, [role=checkbox][aria-checked=true]');
   if (onlyChecked) {
     const picked = cards().filter(isTicked);
+    if (!picked.length && onlyChecked === "marked") return { items: [], pagesRead: 1, picked: 0 };
     if (!picked.length) return { error: "ยังไม่ได้ติ๊กสินค้าในหน้า ข้อเสนอ ผลิตภัณฑ์ — ติ๊ก ☑️ ที่การ์ดสินค้าที่ต้องการก่อน แล้วกดปุ่มนี้ใหม่", noneTicked: true };
-    await loadImages();
+    await loadImages(onlyChecked === "marked" ? picked : null);
     const out = [];
     for (const c of cards().filter(isTicked)) {
+      c.querySelectorAll("[data-ap-pick]").forEach(b => b.removeAttribute("data-ap-pick"));   // a later ➕ run skips it
       const it = readCard(c);
       if (!it.title) continue;
       if (getLinks && !it.link && !stopped()) it.link = await linkFor(c);
