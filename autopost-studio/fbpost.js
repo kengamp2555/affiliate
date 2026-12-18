@@ -203,7 +203,19 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
     }
     return [...document.querySelectorAll('[role="dialog"]')].reverse().find(d => /แอฟฟิลิเอต|affiliate/i.test(d.innerText || "") && textInputs(d).length) || null;
   };
-  const dlg = await waitFor(findDlg, 12);
+  let dlg = await waitFor(findDlg, 12);
+  // queue posts run in a background tab: Facebook may only draw this pop-up once the tab is shown →
+  // ask the owner to look at the tab (notification), wait for it, then carry on by itself
+  if (!dlg && document.hidden) {
+    log("dialog: tab hidden, waiting for it to be shown");
+    status("⏸ Facebook รอให้เปิดแท็บนี้ก่อนถึงจะแสดงหน้าต่างเพิ่มสินค้า — <b>คลิกแท็บนี้</b> (หรือกดการแจ้งเตือน) แล้วระบบจะทำต่อเอง");
+    try { chrome.runtime?.sendMessage?.({ cmd: "fbNeedFocus" }); } catch (e) {}
+    for (let t = 0; t < 1800 && document.hidden; t++) await sleep(1000);
+    await sleep(1200);
+    dlg = findDlg();
+    if (!dlg) { const a2 = findBtn(ADD, { starts: true }); if (a2) { log("dialog: re-open add"); click(a2); } dlg = await waitFor(findDlg, 12); }
+    if (dlg) status("⏳ กำลังเพิ่มลิงก์สินค้าแอฟฟิลิเอต…");
+  }
   if (!dlg) { log("no dialog; dialogs=" + [...document.querySelectorAll('[role="dialog"]')].map(d => JSON.stringify((d.innerText || "").replace(/\s+/g, " ").slice(0, 60))).join(" | ")); return manual("ไม่เจอหน้าต่าง เพิ่มสินค้าแอฟฟิลิเอต"); }
   const inputs = textInputs(dlg);
   log("dialog ok, inputs: " + inputs.map(i => JSON.stringify((i.getAttribute("aria-label") || i.placeholder || i.closest("label")?.innerText || "?").replace(/\s+/g, " ").slice(0, 30))).join(", "));

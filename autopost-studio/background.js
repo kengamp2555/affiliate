@@ -114,6 +114,11 @@ function updateBadge(queue) {
 }
 chrome.notifications.onClicked.addListener(async (id) => {
   chrome.notifications.clear(id);
+  if (id.startsWith("fbtab:")) {
+    const t = await chrome.tabs.get(+id.slice(6)).catch(() => null);
+    if (t) { await chrome.tabs.update(t.id, { active: true }); await chrome.windows.update(t.windowId, { focused: true }).catch(() => {}); }
+    return;
+  }
   if (id.startsWith("q:")) {
     const { queue = [] } = await chrome.storage.local.get("queue");
     const q = queue.find(x => x.id === id.slice(2));
@@ -240,6 +245,29 @@ function spNextSlot(settings, spLog) {
   return next.getTime();
 }
 // how.background (queue posts): open the tab behind the one the owner is using, and keep Chrome from discarding it
+// Runs in the page's MAIN world of a background Facebook tab: hidden tabs get no animation frames, and Facebook
+// waits on them (and on visibility) before it draws pop-ups → report "visible" and drive animation frames by timers.
+function fbVisibleShimInPage() {
+  if (window.__apVis) return;
+  window.__apVis = true;
+  const realHidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden")?.get;
+  const isHidden = () => { try { return realHidden ? realHidden.call(document) : false; } catch (e) { return false; } };
+  try {
+    Object.defineProperty(Document.prototype, "hidden", { get: () => false, configurable: true });
+    Object.defineProperty(Document.prototype, "visibilityState", { get: () => "visible", configurable: true });
+    Document.prototype.hasFocus = () => true;
+  } catch (e) {}
+  const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+  const timers = new Map();
+  let n = 0;
+  window.requestAnimationFrame = (cb) => {
+    if (!isHidden()) return raf(cb);
+    const id = -(++n);
+    timers.set(id, setTimeout(() => { timers.delete(id); cb(performance.now()); }, 16));
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => { if (timers.has(id)) { clearTimeout(timers.get(id)); timers.delete(id); } else caf(id); };
+}
 async function postFacebook(c, how = {}) {
   const tab = await chrome.tabs.create({ url: "https://www.facebook.com/reels/create", active: !how.background });
   if (how.background) chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
@@ -248,6 +276,7 @@ async function postFacebook(c, how = {}) {
     chrome.tabs.onUpdated.addListener(done);
     setTimeout(resolve, 30000);
   });
+  if (how.background) await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: fbVisibleShimInPage }).catch(() => {});
   const buf = new Uint8Array(await c.blob.arrayBuffer());
   let bin = "";
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
@@ -500,6 +529,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "grab": return grabActiveTab();
       case "grabUrl": return grabUrl(msg.url);
       case "postClip": return postClip(msg.id, msg.platform);
+      case "fbNeedFocus": {        // background Facebook tab is stuck until shown → a notification that brings it up
+        const tid = sender.tab?.id;
+        if (tid) chrome.notifications.create("fbtab:" + tid, { type: "basic", iconUrl: "icon128.png", priority: 2, requireInteraction: true,
+          title: "📘 Facebook Reels รอคุณเปิดแท็บ", message: "กดตรงนี้เพื่อเปิดแท็บ Facebook แป๊บเดียว แล้วระบบจะใส่ลิงก์สินค้าและโพสต์ต่อเอง" });
+        return { ok: true };
+      }
       case "fbResult": {
         if (msg.addProduct && !msg.product && msg.error)
           chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", priority: 2, requireInteraction: true,
