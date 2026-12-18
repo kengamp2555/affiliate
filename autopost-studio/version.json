@@ -1,5 +1,5 @@
 {
-  "version": "0.17.3",
+  "version": "0.17.4",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "📱 แก้โพสต์ Shopee ผ่าน iPhone ขึ้น \"Not authorized for performing UI testing actions\" — ตัวควบคุมที่เปิดค้างไว้หมดสิทธิ์ ระบบจะเริ่มตัวใหม่แล้วทำต่อให้เอง (ถ้าจอล็อกจะรอให้ใส่รหัส)"
+  "notes": "⏰ คิวโพสต์: Facebook Reels เปิดเป็นแท็บเบื้องหลัง ไม่เด้งทับหน้าที่กำลังใช้งาน (กดโพสต์เองยังเปิดแท็บให้เห็นเหมือนเดิม)"
 }

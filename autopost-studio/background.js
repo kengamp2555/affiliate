@@ -75,7 +75,7 @@ async function queueTick() {
           const notes = [];
           try { await postClip(q.clipId, "shopeeip"); notes.push("Shopee: ส่งงานให้ iPhone แล้ว"); }
           catch (e) { notes.push("Shopee ไม่สำเร็จ: " + (e.message || e)); }
-          try { await postClip(q.clipId, "fbreels"); notes.push("Facebook: เปิดหน้าโพสต์แล้ว"); q.status = "done"; }
+          try { await postClip(q.clipId, "fbreels", { background: true }); notes.push("Facebook: โพสต์ในแท็บเบื้องหลังแล้ว"); q.status = "done"; }
           catch (e) { notes.push("Facebook ไม่สำเร็จ: " + (e.message || e)); }
           q.note = notes.join(" • ");
           if (q.status === "done") {   // Facebook went out: never leave it "due" (a click would post FB twice)
@@ -124,7 +124,7 @@ chrome.notifications.onClicked.addListener(async (id) => {
 });
 
 // ---------- 📤 Post a finished clip (stored in IndexedDB by the clip page) ----------
-async function postClip(id, platform) {
+async function postClip(id, platform, how = {}) {
   const c = await getClip(id);
   if (!c) throw new Error("ไม่เจอไฟล์คลิปนี้แล้ว (เก็บไว้ 40 คลิปล่าสุด) — ทำคลิปใหม่จากหน้า 🎬");
   // use the product's current affiliate link (it may have been made after the clip); make one if missing
@@ -138,7 +138,7 @@ async function postClip(id, platform) {
   if (c.link) await putClip(c);
   let r;
   if (platform === "telegram") { await tgSendClip(c); r = { ok: true }; }
-  else if (platform === "fbreels") r = await postFacebook(c);
+  else if (platform === "fbreels") r = await postFacebook(c, how);
   else if (platform === "shopeeip") r = await postShopeeIphone(c);
   else throw new Error("ไม่รู้จักแพลตฟอร์ม " + platform);
   await markPosted(c.productId, platform);
@@ -239,8 +239,10 @@ function spNextSlot(settings, spLog) {
   next.setHours(from, 5 + Math.floor(Math.random() * 40), 0, 0);   // a random minute after opening time
   return next.getTime();
 }
-async function postFacebook(c) {
-  const tab = await chrome.tabs.create({ url: "https://www.facebook.com/reels/create", active: true });
+// how.background (queue posts): open the tab behind the one the owner is using, and keep Chrome from discarding it
+async function postFacebook(c, how = {}) {
+  const tab = await chrome.tabs.create({ url: "https://www.facebook.com/reels/create", active: !how.background });
+  if (how.background) chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
   await new Promise((resolve) => {
     const done = (id, info) => { if (id === tab.id && info.status === "complete") { chrome.tabs.onUpdated.removeListener(done); resolve(); } };
     chrome.tabs.onUpdated.addListener(done);
