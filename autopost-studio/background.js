@@ -494,6 +494,47 @@ async function flowSend(msg, sender) {
   await chrome.storage.session.set({ flowJobs });
   return { ok: true, jobId: id };
 }
+// Flow's video link (flow.google.com/asb/…) redirects to storage the extension cannot always fetch ("Failed to fetch")
+// → try fetch with / without cookies, then let Chrome download it (cookies, no CORS) into Downloads/AutoPostClips/flow
+// and read the file back through the Mac helper (host.sh readChunk, ≤576 KB a message).
+async function fetchFlowVideo(msg) {
+  const errs = [];
+  const ok = (b) => { if (b.size < 10000) throw new Error("ไฟล์เล็กผิดปกติ " + b.size + " B"); return b; };
+  if (msg.dataUrl) try { return ok(await (await fetch(msg.dataUrl)).blob()); } catch (e) { errs.push("data: " + e.message); }
+  if (msg.pageErr) errs.push("หน้าเว็บ: " + msg.pageErr);
+  for (const credentials of ["include", "omit"]) {
+    try {
+      const r = await fetch(msg.url, { credentials });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return ok(await r.blob());
+    } catch (e) { errs.push(credentials + ": " + e.message); }
+  }
+  try { return ok(await flowViaDownload(msg.url)); } catch (e) { errs.push("ดาวน์โหลด: " + e.message); }
+  throw new Error(errs.join(" · "));
+}
+async function flowViaDownload(url) {
+  const id = await chrome.downloads.download({ url, filename: `AutoPostClips/flow/flow-${Date.now()}.mp4`, conflictAction: "uniquify", saveAs: false });
+  let it;
+  for (let t = 0; t < 180; t++) {
+    [it] = await chrome.downloads.search({ id });
+    if (!it || it.state !== "in_progress") break;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (!it || it.state !== "complete") throw new Error("Chrome โหลดไฟล์ไม่สำเร็จ" + (it?.error ? " (" + it.error + ")" : ""));
+  const parts = [];
+  let size = Infinity;
+  for (let off = 0; off < size; off += 589824) {
+    const r = await chrome.runtime.sendNativeMessage(HOST, { cmd: "readChunk", path: it.filename, offset: off, len: 589824 });
+    if (!r?.ok) throw new Error("ตัวช่วยบน Mac อ่านไฟล์ไม่ได้: " + (r?.error || "ไม่ตอบ") + " — ไฟล์อยู่ที่ " + it.filename);
+    size = r.size;
+    const bin = atob(r.b64 || "");
+    if (!bin.length) break;
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    parts.push(u);
+  }
+  return new Blob(parts, { type: "video/mp4" });
+}
 async function flowVideo(msg, sender) {
   const { flowJobs = {}, } = await chrome.storage.session.get("flowJobs");
   let j = flowJobs[msg.jobId];
@@ -506,10 +547,7 @@ async function flowVideo(msg, sender) {
     return { ok: true };
   }
   try {
-    const r = await fetch(msg.dataUrl || msg.url, { credentials: "include" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    let blob = await r.blob();
-    if (blob.size < 10000) throw new Error("ไฟล์วิดีโอเล็กผิดปกติ");
+    let blob = await fetchFlowVideo(msg);
     if (!/^video\//.test(blob.type)) blob = new Blob([blob], { type: "video/mp4" });
     await flowPut({ id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: j.pid, who: j.who || "", name: `Flow ${new Date().toLocaleString("th-TH").slice(0, 16)}`, blob, on: true, at: Date.now() });
   } catch (e) { tell({ error: "ดึงวิดีโอจาก Flow ไม่ได้: " + e.message }); return { error: e.message }; }

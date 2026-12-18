@@ -1,5 +1,5 @@
 {
-  "version": "0.18.0",
+  "version": "0.18.1",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "🧑 Google Flow: แก้ \"This result was blocked because it may include a prominent person\" — รูปสินค้าที่มีคนใส่ (เช่น เด็ก/นายแบบ) จะถูกลบหน้าคนออกก่อนส่งให้ Flow, สินค้าเด็กจะไม่ให้ AI สร้างเด็ก (โชว์บนไม้แขวน/วางราบ/มือถือแทน), และถ้า Flow ยังบล็อก ระบบลองใหม่ให้เองแบบไม่ใส่รูป (Flow คืนเครดิตให้)"
+  "notes": "🧑 Google Flow: แก้ \"ส่งวิดีโอไม่สำเร็จ: Failed to fetch\" — เจนเสร็จแล้วระบบส่งคลิปเข้า AutoPost เอง ถ้าดึงตรงไม่ได้จะให้ Chrome ดาวน์โหลดไฟล์ไว้ที่ Downloads/AutoPostClips/flow แล้วตัวช่วยบน Mac อ่านไฟล์ส่งเข้าหน้าทำคลิปให้อัตโนมัติ"
 }

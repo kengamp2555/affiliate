@@ -222,12 +222,14 @@
   const FAIL_RE = /result was blocked|prominent person|generation failed|failed to generate|couldn'?t generate|could not generate|might violate|violates? our|not enough credits|out of credits|insufficient credits|สร้างไม่สำเร็จ|เครดิตไม่พอ/i;
   async function sendVideo(job, src) {
     log("📥 ได้วิดีโอแล้ว กำลังส่งเข้า AutoPost Studio…");
-    let dataUrl = "";
+    let dataUrl = "", pageErr = "";
     if (src.startsWith("blob:") || new URL(src, location.href).origin === location.origin) try {
       const b = await (await fetch(src, { credentials: "include" })).blob();
       if (b.size > 10000) dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b.type ? b : new Blob([b], { type: "video/mp4" })); });
-    } catch (e) { /* the background fetches it */ }
-    const r = await chrome.runtime.sendMessage({ cmd: "flowVideo", jobId: job.id, url: dataUrl ? "" : new URL(src, location.href).href, dataUrl });
+      else pageErr = "ไฟล์เล็ก " + b.size + " B";
+    } catch (e) { pageErr = e.message; /* the background fetches it */ }
+    if (!dataUrl) log("ดึงวิดีโอในหน้าไม่ได้ (" + (pageErr || "?") + ") — ให้ส่วนขยายโหลดแทน…");
+    const r = await chrome.runtime.sendMessage({ cmd: "flowVideo", jobId: job.id, url: dataUrl ? "" : new URL(src, location.href).href, dataUrl, pageErr });
     if (r?.error) throw new Error("ส่งวิดีโอไม่สำเร็จ: " + r.error);
     log("✅ ใส่คลิปคนให้สินค้าแล้ว — กลับไปหน้าทำคลิปได้เลย", "ok");
   }

@@ -4,6 +4,9 @@
 #   {"cmd":"shopeeVideo",…} → start posting a clip to Shopee Video on the iPhone (iphone/post-shopee.mjs), returns at once
 #   {"cmd":"shopeeStatus"}  → progress of that job (~/AutoPostPhone/status.json)
 #   {"cmd":"say","text":…,"voice":"Kanya","rate":"190"} → the Mac's Thai voice as AAC, {"ok":true,"mime":"audio/mp4","audio":"<base64>"}
+#   {"cmd":"readChunk","path":…,"offset":N,"len":N} → base64 of a piece of a file under ~/Downloads/AutoPostClips
+#      (offset/len multiples of 65536; replies stay under Chrome's 1 MB host-message limit) — used for Flow videos
+#      Chrome downloaded itself when the extension could not fetch them
 DIR="$HOME/AutoPostStudio"
 PHONE="$HOME/AutoPostPhone"
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
@@ -54,6 +57,24 @@ case "$cmd" in
       reply "{\"ok\":false,\"error\":\"say ล้มเหลว: $e\"}"
     fi
     rm -rf "$t"
+    ;;
+  readChunk)
+    t=$(mktemp -d "${TMPDIR:-/tmp}/apread.XXXXXX")
+    printf '%s' "$msg" > "$t/m.json"
+    f=$(plutil -extract path raw -o - "$t/m.json" 2>/dev/null)
+    off=$(plutil -extract offset raw -o - "$t/m.json" 2>/dev/null | tr -cd '0-9'); [ -z "$off" ] && off=0
+    ln=$(plutil -extract len raw -o - "$t/m.json" 2>/dev/null | tr -cd '0-9'); [ -z "$ln" ] && ln=589824
+    rm -rf "$t"
+    case "$f" in
+      "$HOME/Downloads/AutoPostClips/"*) ;;
+      *) reply '{"ok":false,"error":"อ่านได้เฉพาะไฟล์ใน Downloads/AutoPostClips"}'; exit 0 ;;
+    esac
+    case "$f" in *..*) reply '{"ok":false,"error":"path ไม่ถูกต้อง"}'; exit 0 ;; esac
+    [ -f "$f" ] || { reply '{"ok":false,"error":"ไม่พบไฟล์"}'; exit 0; }
+    [ "$ln" -gt 589824 ] && ln=589824
+    size=$(stat -f%z "$f")
+    b=$(dd if="$f" bs=65536 skip=$((off / 65536)) count=$((ln / 65536)) 2>/dev/null | base64 | tr -d '\n')
+    reply "{\"ok\":true,\"size\":$size,\"b64\":\"$b\"}"
     ;;
   shopeeStatus)
     s=$(cat "$PHONE/status.json" 2>/dev/null)
