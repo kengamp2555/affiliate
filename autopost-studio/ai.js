@@ -274,8 +274,12 @@ Answer JSON only:
  "use": "one English sentence: how a person really uses it (what it attaches to, where it is held)",
  "not": "short English list of things in the photos that are NOT part of the product and must not be merged into it",
  "th": "สรุปภาษาไทย 1-2 ประโยค: สินค้าคืออะไร ขนาดเท่าไร และของในรูปที่ไม่ใช่สินค้า",
- "best": [up to 3 photo numbers where the product is clearest with the least text, best first],
- "boxes": {"photo number": [ymin, xmin, ymax, xmax] bounding box of ONLY the product in that photo, 0-1000 scale}}`;
+ "worn": true if the product is clothing, a costume, shoes, a hat or anything worn on the body, else false,
+ "kids": true if the product is made for children or babies (or children model it in the photos), else false,
+ "best": [up to 3 photo numbers where the product is clearest with the least text, best first; prefer photos where it is shown alone (flat lay, hanger, mannequin) over photos of people],
+ "boxes": {"photo number": [ymin, xmin, ymax, xmax] bounding box of ONLY the product in that photo, 0-1000 scale},
+ "faces": {"photo number": [[ymin, xmin, ymax, xmax], ...] every human face in that photo (include hair), 0-1000 scale; omit photos without faces}}
+The video model refuses reference photos showing real people, so the faces will be blanked out of the crops.`;
   const parts = [{ text: prompt }];
   imgs.forEach((im, i) => parts.push({ text: `photo ${i}:` }, { inline_data: { mime_type: "image/jpeg", data: im.b64 } }));
   const g = await geminiGenerate(parts, { temperature: 0.2, responseMimeType: "application/json" });
@@ -285,10 +289,19 @@ Answer JSON only:
   const best = [...new Set((o.best || []).map(Number))].filter(i => i >= 0 && i < imgs.length).slice(0, 3);
   const boxes = {};
   for (const [k, b] of Object.entries(o.boxes || {})) if (Array.isArray(b) && b.length === 4 && b.every(n => Number.isFinite(+n))) boxes[+k] = b.map(Number);
-  return { th: String(o.th || "").trim(), what: String(o.what).trim(), use: String(o.use || "").trim(), not: String(o.not || "").trim(), best, boxes };
+  const faces = {};
+  for (const [k, list] of Object.entries(o.faces || {})) {
+    const ok = (Array.isArray(list?.[0]) ? list : [list]).filter(b => Array.isArray(b) && b.length === 4 && b.every(n => Number.isFinite(+n))).map(b => b.map(Number));
+    if (ok.length) faces[+k] = ok;
+  }
+  return { th: String(o.th || "").trim(), what: String(o.what).trim(), use: String(o.use || "").trim(), not: String(o.not || "").trim(),
+    worn: !!o.worn, kids: !!o.kids, best, boxes, faces };
 }
-const briefLines = (b) => !b ? "" : `The product is ONLY this: ${b.what}${b.use ? " It is used like this: " + b.use : ""}${b.not ? " Do NOT show or merge into it: " + b.not + "." : ""} Keep its true size relative to the hands.`;
+// children's products: never show a child (Flow blocks real/child faces from the shop photos) → adult hands, hanger, flat lay
+const KIDS_RULE = "Do not show any child or baby. Show the item on its own: on a hanger, laid flat or held up by an adult's hands only (no face visible).";
+const briefLines = (b) => !b ? "" : `The product is ONLY this: ${b.what}${b.use ? " It is used like this: " + b.use : ""}${b.not ? " Do NOT show or merge into it: " + b.not + "." : ""} Keep its true size relative to the hands.${b.kids ? " " + KIDS_RULE : ""}`;
 function templateFlowPrompts(product, who = "woman", brief) {
+  if (brief?.kids) who = "hands";
   const what = brief ? "the product (" + brief.what.replace(/\.$/, "") + ")" : "the product shown in the reference image";
   const w = FLOW_WHO[who] || FLOW_WHO.woman;
   return [
@@ -297,7 +310,7 @@ function templateFlowPrompts(product, who = "woman", brief) {
   ];
 }
 async function writeFlowPrompts(product, opts = {}) {
-  const who = opts.who || "woman", b = opts.brief;
+  const b = opts.brief, who = b?.kids ? "hands" : (opts.who || "woman");
   const prompt = `You write prompts for Google Flow (Veo text/image-to-video). The user will attach clean photos of the product (given here) as reference images.
 Product title (Thai): ${product.title}
 Details: ${(product.desc || "").slice(0, 800)}
@@ -308,7 +321,7 @@ Every prompt must describe the product with these facts (shape, material, colour
 Presenter: ${FLOW_WHO[who] || FLOW_WHO.woman}
 Write 3 short English prompts (each 50-90 words), each one ~8 second shot for a vertical selling clip:
 1) the presenter holds the product toward the camera and shows it, setting that fits who uses this product in Thailand
-2) the presenter uses / demonstrates the product the normal way it is used (only what the title and photo clearly show; no exaggerated results, no before/after claims)
+2) the presenter uses / demonstrates the product the normal way it is used (only what the title and photo clearly show; no exaggerated results, no before/after claims)${b?.kids ? "\nThis is a children's product: " + KIDS_RULE + " Shot 2 shows its details (fabric, stitching, parts) instead of a child using it." : ""}
 3) a close-up of hands showing the product's details
 Describe the product by what it really is (shape, material, colour, size), not by brand. Shot 2 must show the REAL way it is used${b?.use ? " (" + b.use + ")" : ""}.
 End EVERY prompt with exactly this sentence block: "${FLOW_RULES}"

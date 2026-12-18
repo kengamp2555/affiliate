@@ -403,7 +403,17 @@ chrome.runtime.onMessage.addListener((m) => {
 // 🎯 accuracy: AI reads all photos + details (productBrief) → crops ONLY the product out of the clearest photos
 // (promo photos also show the drill/battery/box/text, which Veo blends into the product) → clean references + facts
 let flowBrief = null, flowRefs = [];
-function cropRef(bmp, box) {
+// faces: [[ymin,xmin,ymax,xmax] 0-1000] painted white (padded) — Flow blocks references showing real people ("prominent person")
+function cropRef(bmp, box, faces = []) {
+  if (faces.length) {
+    const m = document.createElement("canvas"); m.width = bmp.width; m.height = bmp.height;
+    const mx = m.getContext("2d"); mx.drawImage(bmp, 0, 0); mx.fillStyle = "#fff";
+    for (const f of faces) {
+      const [fy0, fx0, fy1, fx1] = f.map(n => Math.min(1000, Math.max(0, n)) / 1000), ph = (fy1 - fy0) * 0.35, pw = (fx1 - fx0) * 0.35;
+      mx.fillRect((fx0 - pw) * m.width, (fy0 - ph) * m.height, (fx1 - fx0 + 2 * pw) * m.width, (fy1 - fy0 + 2 * ph) * m.height);
+    }
+    bmp = m;
+  }
   let [y0, x0, y1, x1] = box.map(n => Math.min(1000, Math.max(0, n)) / 1000);
   if (y1 - y0 < 0.08 || x1 - x0 < 0.08) return null;
   const pad = 0.06, w = bmp.width, h = bmp.height;
@@ -428,8 +438,9 @@ async function prepFlowRefs() {
   const order = br.best.length ? br.best : [0];
   const refs = [];
   for (const i of order) {
-    const ref = br.boxes[i] ? cropRef(imgs[i].bmp, br.boxes[i]) : null;
-    refs.push(ref || cropRef(imgs[i].bmp, [0, 0, 1000, 1000]));
+    const f = br.faces?.[i] || [];
+    const ref = br.boxes[i] ? cropRef(imgs[i].bmp, br.boxes[i], f) : null;
+    refs.push(ref || cropRef(imgs[i].bmp, [0, 0, 1000, 1000], f));
   }
   flowBrief = br; flowRefs = refs.filter(Boolean);
   await patchProduct(P.id, { flowBrief: br });
@@ -440,9 +451,10 @@ function renderFlowRefs() {
   $("flowRefs").innerHTML = flowBrief ? `<div class="muted small">🎯 AI เข้าใจว่าสินค้าคือ: ${esc(flowBrief.th || flowBrief.what)}${!flowBrief.th && flowBrief.not ? `<br>🚫 ไม่ใช่สินค้า: ${esc(flowBrief.not)}` : ""} • รูปอ้างอิงที่ตัดส่งให้ Flow:</div><div class="imgs">${flowRefs.map(u => `<div class="im"><img src="${u}"></div>`).join("")}</div>` : "";
 }
 async function flowMake(prompt, closeAfter) {
-  const who = $("flowWho").value;
+  let who = $("flowWho").value;
   const pr = await prepFlowRefs();
   if (pr.error) msg("⚠️ AI ตัดรูปสินค้าไม่ได้ (" + pr.error + ") — ใช้รูปที่ติ๊กไว้แทน", "err");
+  if (pr.brief?.kids) who = "hands";        // children's products: no presenter, never a child (Flow blocks it)
   if (!prompt) {
     const r = await writeFlowPrompts(P, { who, brief: pr.brief, images: pr.b64 });
     flowPrompts = r.error ? templateFlowPrompts(P, who, pr.brief) : r.prompts;
@@ -451,13 +463,24 @@ async function flowMake(prompt, closeAfter) {
   } else if (pr.brief && !prompt.includes("The product is ONLY")) prompt += " " + briefLines(pr.brief);
   const photos = media.filter(m => m.kind === "img" && m.on && /^(https?:|data:image\/)/.test(m.src)).map(m => m.src);
   const imgs = (pr.refs?.length ? pr.refs : photos.length ? photos : (P.images || [])).slice(0, $("flowMode").value === "frames" ? 1 : 3);
+  const go = async (images, text) => {
+    const r = await send({ cmd: "flowSend", pid: P.id, title: P.title, who, prompt: text, images, noImages: !images.length, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
+    if (!r?.ok) return { error: r?.error || "ส่งงานไป Flow ไม่ได้" };
+    return new Promise((resolve) => {
+      const t = setTimeout(() => { flowWaiters.delete(r.jobId); resolve({ error: "รอคลิปจาก Flow เกิน 15 นาที" }); }, 16 * 60e3);
+      flowWaiters.set(r.jobId, (m) => { clearTimeout(t); resolve(m); });
+    });
+  };
   msg("🚀 กำลังส่งงานไป Google Flow… ดูความคืบหน้าในกล่องมุมล่างซ้ายของแท็บ Flow");
-  const r = await send({ cmd: "flowSend", pid: P.id, title: P.title, who, prompt, images: imgs, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
-  if (!r?.ok) return { error: r?.error || "ส่งงานไป Flow ไม่ได้" };
-  return new Promise((resolve) => {
-    const t = setTimeout(() => { flowWaiters.delete(r.jobId); resolve({ error: "รอคลิปจาก Flow เกิน 15 นาที" }); }, 16 * 60e3);
-    flowWaiters.set(r.jobId, (m) => { clearTimeout(t); resolve(m); });
-  });
+  let res = await go(imgs, prompt);
+  // "blocked because it may include a prominent person" (real faces left in the photos) → once more from words only
+  if (/\[person\]/.test(res.error || "")) {
+    msg("🧑 Flow ไม่รับรูปที่มีหน้าคน — ลองใหม่แบบไม่ใส่รูป (ใช้คำบรรยายสินค้าแทน)…");
+    res = await go([], prompt.replace(/The product must look exactly like the reference image[^.]*\./, "Show the product exactly as described.") +
+      " Do not show any person's face; show the item on its own or held by hands only.");
+    if (res.error) res.error = res.error.replace("[person] ", "");
+  }
+  return res;
 }
 async function flowRunUI(prompt) {
   if (!P) return;

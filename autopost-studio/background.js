@@ -484,7 +484,7 @@ async function flowSend(msg, sender) {
       images.push({ name: `autopost_${id}_${i + 1}.${ext}`, type: b.type, dataUrl: await toDataUrl(b) });
     } catch (e) { /* skip this photo */ }
   }
-  if (!images.length) return { error: "โหลดรูปสินค้าไม่ได้ — กด 📥 ดึงรูปจากหน้าสินค้าก่อน" };
+  if (!images.length && !msg.noImages) return { error: "โหลดรูปสินค้าไม่ได้ — กด 📥 ดึงรูปจากหน้าสินค้าก่อน" };
   const job = { id, at: Date.now(), pid: msg.pid, who: msg.who || "", title: msg.title || "", prompt: msg.prompt, images, mode: msg.mode || "ingredients",
     model: msg.model || "veo-lite", autoGenerate: msg.autoGenerate !== false };
   const tab = await chrome.tabs.create({ url: "https://flow.google.com/", active: true });

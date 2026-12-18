@@ -219,7 +219,7 @@
   // ---------- the finished video ----------
   const vidSrc = (v) => v.currentSrc || v.src || v.querySelector("source")?.src || "";
   const allSrcs = () => new Set([...document.querySelectorAll("video")].map(vidSrc).filter(Boolean));
-  const FAIL_RE = /generation failed|failed to generate|couldn'?t generate|could not generate|might violate|violates? our|not enough credits|out of credits|insufficient credits|สร้างไม่สำเร็จ|เครดิตไม่พอ/i;
+  const FAIL_RE = /result was blocked|prominent person|generation failed|failed to generate|couldn'?t generate|could not generate|might violate|violates? our|not enough credits|out of credits|insufficient credits|สร้างไม่สำเร็จ|เครดิตไม่พอ/i;
   async function sendVideo(job, src) {
     log("📥 ได้วิดีโอแล้ว กำลังส่งเข้า AutoPost Studio…");
     let dataUrl = "";
@@ -289,7 +289,12 @@
       const audioTile = !retried && [...document.querySelectorAll("flow-grid-tile-container, [role=group]")].find(t => visible(t) && /Audio generation failed/i.test(txt(t)));
       if (audioTile) { retried = true; await silentRetry(audioTile); beforeText = txt(document.body); continue; }
       const cnt = (t) => (t.match(new RegExp(FAIL_RE.source, "gi")) || []).length;
-      if (cnt(now) > cnt(beforeText)) throw new Error(`Flow แจ้งว่า "${now.match(FAIL_RE)[0]}" — ลองเปลี่ยนคำสั่ง/รูป หรือรอเครดิตพรุ่งนี้`);
+      if (cnt(now) > cnt(beforeText)) {
+        const hit = now.match(FAIL_RE)[0];
+        // "This result was blocked because it may include a prominent person" = real people (e.g. child models) in the photos
+        if (/blocked|prominent/i.test(hit)) throw new Error("[person] Flow บล็อกเพราะรูปอ้างอิงมีหน้าคนจริง (เช่น เด็ก/นายแบบ) — ไม่เสียเครดิต");
+        throw new Error(`Flow แจ้งว่า "${hit}" — ลองเปลี่ยนคำสั่ง/รูป หรือรอเครดิตพรุ่งนี้`);
+      }
       const v = [...document.querySelectorAll("video")].find(x => { const s = vidSrc(x); return s && !before.has(s); });
       if (v) { await sleep(2500); return vidSrc(v); }
     }
@@ -310,12 +315,13 @@
       await setSettings(job);
       await ensureSilent();
       let added = 0;
-      if (job.mode === "frames") {
+      if (!job.images.length) log("ไม่ใส่รูป — สร้างจากคำสั่งอย่างเดียว");
+      else if (job.mode === "frames") {
         if (await setFirstFrame(job.images[0])) { added = 1; log("ใส่รูปสินค้าเป็นภาพแรกแล้ว ✓", "ok"); }
         else { log("⚠️ ใช้โหมดภาพแรกไม่ได้ — สลับไปใช้ Ingredients", "err"); await switchToIngredients(); }
       }
-      if (!added) { await uploadImages(job.images); added = await addIngredients(job.images); }
-      if (!added) throw new Error("ใส่รูปสินค้าไม่สำเร็จ");
+      if (!added && job.images.length) { await uploadImages(job.images); added = await addIngredients(job.images); }
+      if (!added && job.images.length) throw new Error("ใส่รูปสินค้าไม่สำเร็จ");
       if (!(await typePrompt(job.prompt))) throw new Error("ใส่ prompt ไม่สำเร็จ");
       const before = allSrcs(), beforeText = txt(document.body);
       if (job.autoGenerate) await generate();
