@@ -1,6 +1,6 @@
 // Runs inside facebook.com/reels/create (injected by background postFacebook).
 // Attaches the clip file to the upload box, then puts the caption into the description box when it appears.
-// opts: {link, linkName, addProduct, autoPost, aiLabel}
+// opts: {link, linkName, addProduct, autoPost, aiLabel, background}
 //   aiLabel → switch on Facebook's "AI info / made with AI" label (the clip's voice, script and presenter are AI)
 //   addProduct → press "ถัดไป", open "เพิ่มสินค้า" and add the affiliate link; autoPost → also press "โพสต์".
 async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
@@ -27,6 +27,17 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   box.querySelector("#aps-dbg").onclick = async (e) => { await navigator.clipboard.writeText("AutoPost FB debug\n" + steps.join("\n")); e.target.textContent = "✓ คัดลอกแล้ว — วางส่งในแชตได้เลย"; };
   box.querySelector("#aps-copy").onclick = async (e) => { await navigator.clipboard.writeText(text); e.target.textContent = "✓ คัดลอกแล้ว"; };
   const status = (s) => { log("status: " + s.replace(/<[^>]+>/g, "")); const el = box.querySelector("#aps-st"); if (el) el.innerHTML = s; };
+  // queue posts (opts.background): the upload runs in a hidden tab, but Facebook stalls the add-product pop-up and
+  // "กำลังโพสต์" while hidden → bring the tab up for those steps only (background fbBack returns to the owner's tab)
+  // (this isolated-world script sees the real document.hidden; the MAIN-world shim only fools Facebook's code)
+  const front = async (why) => {
+    if (!opts.background || !document.hidden) return;
+    log("front: " + why);
+    try { chrome.runtime?.sendMessage?.({ cmd: "fbFront" }); } catch (e) {}
+    for (let t = 0; t < 30 && document.hidden; t++) await sleep(200);
+    await sleep(600);
+    log("front: hidden=" + document.hidden);
+  };
 
   // ---- 🤖 Facebook's AI label: a switch/checkbox whose own row talks about AI info / made or altered with AI ----
   const AI_ROW = /(\bAI\b|เอไอ|ปัญญาประดิษฐ์)/i, AI_WORD = /(label|info|ป้าย|ข้อมูล|made|สร้าง|altered|ดัดแปลง|generated|แก้ไข)/i;
@@ -184,6 +195,7 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   // 4) เพิ่มสินค้า → URL + ชื่อลิงก์ → บันทึก
   status("⏳ กำลังเพิ่มลิงก์สินค้าแอฟฟิลิเอต…");
   log("add: " + JSON.stringify(label(add).slice(0, 60)));
+  await front("add");
   click(add);
   // The pop-up: find its heading, then the nearest ancestor holding visible text boxes.
   // (Facebook's role=dialog wrapper can report zero size, and the Reels composer itself may be a dialog.)
@@ -250,7 +262,23 @@ async function fbAttachClipInPage(b64, mime, filename, text, opts = {}) {
   await sleep(1500);
   const post = await waitFor(() => { const b = findBtn(POST); return b && !disabled(b) ? b : null; }, 60);
   if (!post) return manual("ปุ่ม โพสต์ ยังกดไม่ได้");
+  await front("post");
   click(post);
   status("🎉 กดโพสต์แล้ว — รอ Facebook ประมวลผลสักครู่ (อย่าเพิ่งปิดแท็บ)");
+  if (opts.background) {
+    // stay in front until Facebook has finished "กำลังโพสต์" (in a hidden tab it stalled there / posted a broken video)
+    const POSTING = /^(กำลังโพสต์|กำลังแชร์|กำลังอัปโหลด|posting|sharing|uploading)/i;
+    const posting = () => [...document.querySelectorAll("span, div, h2")].some(el => el.children.length === 0 && !box.contains(el) && POSTING.test((el.innerText || "").trim()) && visible(el));
+    const t0 = Date.now(); let seen = false, quiet = 0;
+    while (Date.now() - t0 < 180000) {
+      await sleep(1000);
+      if (!/\/reels\/create/.test(location.pathname)) { log("posted: left create page"); break; }
+      if (posting()) { seen = true; quiet = 0; continue; }
+      if (++quiet >= (seen ? 3 : 8)) { log("posted: posting text gone (seen=" + seen + ")"); break; }
+    }
+    if (Date.now() - t0 >= 180000) log("posted: still posting after 3 min");
+    status("🎉 โพสต์แล้ว — กลับไปหน้าที่คุณใช้อยู่");
+    try { chrome.runtime?.sendMessage?.({ cmd: "fbBack" }); } catch (e) {}
+  }
   return report({ ok: true, caption: true, product: true, posted: true, aiLabel: aiDone });
 }

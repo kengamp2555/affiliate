@@ -286,7 +286,7 @@ async function postFacebook(c, how = {}) {
   const { settings = {} } = await chrome.storage.local.get("settings");
   const addProduct = settings.fbAddProduct !== false;
   const opts = {
-    link: c.link || "", addProduct, autoPost: !!settings.fbAutoPost, aiLabel: settings.fbAiLabel !== false,
+    link: c.link || "", addProduct, autoPost: !!settings.fbAutoPost, aiLabel: settings.fbAiLabel !== false, background: !!how.background,
     linkName: (c.title || "").replace(/[\[【(（][^\]】)）]*[\]】)）]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
   };
   // the link goes into Facebook's "เพิ่มสินค้า" box → keep it out of the caption
@@ -533,6 +533,28 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const tid = sender.tab?.id;
         if (tid) chrome.notifications.create("fbtab:" + tid, { type: "basic", iconUrl: "icon128.png", priority: 2, requireInteraction: true,
           title: "📘 Facebook Reels รอคุณเปิดแท็บ", message: "กดตรงนี้เพื่อเปิดแท็บ Facebook แป๊บเดียว แล้วระบบจะใส่ลิงก์สินค้าและโพสต์ต่อเอง" });
+        return { ok: true };
+      }
+      case "fbFront": {            // background Facebook tab needs to be shown for a step → remember the owner's tab, show FB
+        const t = sender.tab;
+        if (!t?.id) return { ok: false };
+        const [cur] = await chrome.tabs.query({ active: true, windowId: t.windowId });
+        const { fbPrev = {} } = await chrome.storage.session.get("fbPrev");
+        if (cur && cur.id !== t.id && !fbPrev[t.id]) fbPrev[t.id] = cur.id;
+        await chrome.storage.session.set({ fbPrev });
+        await chrome.tabs.update(t.id, { active: true }).catch(() => {});
+        await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});   // a covered window counts as hidden too
+        return { ok: true };
+      }
+      case "fbBack": {             // done → back to the tab the owner was on, if they did not move on by themselves
+        const t = sender.tab;
+        const { fbPrev = {} } = await chrome.storage.session.get("fbPrev");
+        const prev = t?.id && fbPrev[t.id];
+        if (!prev) return { ok: true };
+        delete fbPrev[t.id];
+        await chrome.storage.session.set({ fbPrev });
+        const [cur] = await chrome.tabs.query({ active: true, windowId: t.windowId });
+        if (cur?.id === t.id) await chrome.tabs.update(prev, { active: true }).catch(() => {});
         return { ok: true };
       }
       case "fbResult": {
