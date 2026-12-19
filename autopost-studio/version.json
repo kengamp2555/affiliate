@@ -1,5 +1,5 @@
 {
-  "version": "0.19.0",
+  "version": "0.19.1",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "🧑 คลิปคน: เครดิต Google Flow หมด → ไปทำต่อที่ Kling AI ให้เอง (เครดิตฟรีรายวัน) · เลือกได้ในหน้าทำคลิป \"ทำที่\": Flow → Kling / Flow อย่างเดียว / Kling อย่างเดียว · ครั้งแรกต้องล็อกอิน Kling (app.klingai.com) ในแท็บ Chrome ก่อน · คิวฟรีของ Kling อาจรอ 5-30 นาที"
+  "notes": "🧑 Kling ใช้งานได้จริงแล้ว: Kling ย้ายเว็บไปที่ kling.ai ทำให้ตัวช่วยไม่ทำงาน (นิ่ง) · เขียนใหม่ตามหน้าจริง: ใส่รูปสินค้าเป็น First frame → ตั้ง 480p · 5 วินาที · 1 คลิป (ใช้ 20 เครดิต) → ใส่คำสั่ง → Generate → รอวิดีโอแล้วส่งเข้า AutoPost · ถ้าแท็บ Kling ถูกบังจะดึงขึ้นมาชั่วคราวเพื่อไม่ให้ช้า"
 }

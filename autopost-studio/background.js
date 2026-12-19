@@ -490,7 +490,7 @@ async function flowSend(msg, sender) {
   // svc "kling": Kling AI image-to-video (kling-auto.js) — used when Flow is out of credits; first frame = 1 photo
   const kling = msg.svc === "kling";
   if (kling) job.images = job.images.slice(0, 1);
-  const tab = await chrome.tabs.create({ url: kling ? "https://app.klingai.com/global/image-to-video/frame-mode/new" : "https://flow.google.com/", active: true });
+  const tab = await chrome.tabs.create({ url: kling ? "https://kling.ai/app/creations/grid?project=last-used" : "https://flow.google.com/", active: true });
   await chrome.storage.local.set({ [kling ? "apKlingJob" : "apFlowJob"]: job, apFlowLast: { id, svc: kling ? "kling" : "flow", pid: msg.pid, who: msg.who || "", title: msg.title || "", at: Date.now() } });
   const { flowJobs = {} } = await chrome.storage.session.get("flowJobs");
   flowJobs[id] = { pid: msg.pid, who: msg.who || "", title: msg.title || "", tabId: tab.id, clipTab: sender.tab?.id, closeAfter: !!msg.closeAfter };

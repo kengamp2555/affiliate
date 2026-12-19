@@ -1,5 +1,5 @@
 // Kling AI content script (AutoPost Studio 🧑 presenter clips, used when Google Flow is out of credits or chosen).
-// Picks up storage.local apKlingJob: image-to-video page → product photo as the first frame → prompt → Generate →
+// Picks up storage.local apKlingJob: kling.ai/app Generate workspace → product photo as the first frame → prompt → Generate →
 // waits for the new video (free queue can be slow) → hands it to the background like Flow ("flowVideo").
 // Kling's page is matched by text / input types only; every run that fails (and the 🐞 button) saves a snapshot of
 // the visible controls to Downloads/AutoPostClips/flow-debug/*-kling-*.json so this script can be fixed.
@@ -43,108 +43,121 @@
   const LOGIN_RE = /^(sign in|log in|login|เข้าสู่ระบบ|登录)$/i;
   const CREDIT_RE = /insufficient credits|not enough credits|credits? (are|is) (insufficient|not enough)|out of credits|เครดิตไม่พอ|积分不足|灵感值不足/i;
   const FAIL_RE = /generation failed|failed to generate|violat|sensitive|not compliant|review failed|สร้างไม่สำเร็จ|生成失败/i;
+  // Vue/Element-Plus widgets want the whole pointer sequence, not just .click()
+  function press(el, x = 0.5, y = 0.5) {
+    const b = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, clientX: b.x + b.width * x, clientY: b.y + b.height * y };
+    for (const tp of ["pointerover", "pointerenter", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+      el.dispatchEvent(new (tp.startsWith("pointer") ? PointerEvent : MouseEvent)(tp, o));
+  }
 
-  // ---------- steps ----------
+  // ---------- kling.ai/app (2026 "Generate" workspace, checked on the owner's account) ----------
+  // composer: First frame / Last frame slots (.omni-material-pool__material-item.upload, "Click / Drop / Paste"),
+  // prompt = tiptap ProseMirror, ".designer-type-selector" = Video Generation, model select, ".video-setting-section"
+  // "480p Draft · 5s · 9:16 · 1" (popover: Resolution tabs, Duration slider + number input 3–45, Ratio, Output tabs),
+  // button.button-pay "Generate <credits>"; account credits in .point-box; results = article.item__content
+  // [data-creation-resource-fly-in-source=<id>] with a <video> on *.klingai.com.
+  const editor = () => document.querySelector(".tiptap.ProseMirror, .tiptap, .ProseMirror");
+  const genBtn = () => document.querySelector("button.button-pay");
+  const firstSlot = () => [...document.querySelectorAll(".omni-material-pool__material-item.upload")].find(e => visible(e) && /first frame|เฟรมแรก|首帧/i.test(txt(e)));
+  const poolItems = () => [...document.querySelectorAll(".keyframe-material-select__pool .omni-material-pool__material-item")].filter(visible);
+  const credits = () => { const n = parseInt(txt(document.querySelector(".point-box")).replace(/\D/g, ""), 10); return Number.isFinite(n) ? n : null; };
+  const cost = () => { const n = parseInt(txt(genBtn()).replace(/\D/g, ""), 10); return Number.isFinite(n) ? n : null; };
+  const cardIds = () => new Set([...document.querySelectorAll("article.item__content")].map(a => a.dataset.creationResourceFlyInSource).filter(Boolean));
+
   async function pageReady() {
-    const ok = await waitFor(() => document.querySelector('input[type="file"]') || promptBox(), 40000);
+    const ok = await waitFor(() => editor() && genBtn(), 45000);
     if (ok) return;
     if (byText(LOGIN_RE)) throw new Error("ยังไม่ได้ล็อกอิน Kling — ล็อกอินที่หน้านี้ก่อน (ครั้งเดียว) แล้วส่งงานใหม่");
-    throw new Error("หน้า Kling ยังไม่พร้อม (หาช่องอัปโหลดรูป/ช่องพิมพ์ไม่เจอ)");
+    throw new Error("หน้า Kling ยังไม่พร้อม (หาช่องพิมพ์/ปุ่ม Generate ไม่เจอ)");
   }
-  function imageInputs() {
-    return [...document.querySelectorAll('input[type="file"]')].filter(i => !i.accept || /image|png|jpe?g|webp|\*/i.test(i.accept));
+  async function videoMode() {
+    const lab = document.querySelector(".designer-type-selector__label, .designer-type-selector__trigger");
+    if (!lab || /video|วิดีโอ|视频/i.test(txt(lab))) return;
+    press(lab);
+    const it = await waitFor(() => [...document.querySelectorAll(".el-dropdown-menu__item, [role=menuitem], [role=option]")].find(e => visible(e) && /^video generation$|^วิดีโอ|^视频生成/i.test(txt(e))), 4000);
+    if (it) { press(it); await sleep(1200); }
+    else log("⚠️ เปลี่ยนเป็น Video Generation ไม่ได้ — เลือกเองที่ปุ่มซ้ายล่างของกล่องสร้าง", "err");
   }
   async function uploadImage(img) {
-    let input = imageInputs()[0];
-    if (!input) {
-      // upload area that creates its input on click: swallow the file dialog (kling-hook / flow-hook) and fill it
-      const area = byText(/upload|อัปโหลด|上传|click.*(image|picture)|drag/i);
-      if (!area) throw new Error("หาช่องอัปโหลดรูปไม่เจอ");
-      document.documentElement.dataset.apBlockFile = "1";
-      area.click();
-      input = await waitFor(() => document.querySelector('input[type="file"][data-ap-captured]') || imageInputs()[0], 5000);
-      document.documentElement.dataset.apBlockFile = "0";
-      if (!input) throw new Error("หาช่องอัปโหลดรูปไม่เจอ");
-      input.removeAttribute("data-ap-captured");
+    for (const it of poolItems()) {          // a first frame left from an earlier job → remove it
+      press(it); const x = it.querySelector(".close, [class*=close], [class*=delete]");
+      if (x) { press(x); await sleep(800); }
     }
-    const imgsBefore = new Set([...document.querySelectorAll("img")].map(i => i.src));
+    const slot = await waitFor(firstSlot, 10000);
+    if (!slot) throw new Error('หาช่อง "First frame" ไม่เจอ');
     const dt = new DataTransfer();
     dt.items.add(dataUrlToFile(img));
-    input.files = dt.files;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
+    const b = slot.getBoundingClientRect();
+    for (const tp of ["dragenter", "dragover", "drop"]) slot.dispatchEvent(new DragEvent(tp, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: b.x + 20, clientY: b.y + 20 }));
     log("อัปโหลดรูปสินค้าเป็นภาพแรก…");
-    // done when a new picture (blob:/https) shows up near the upload box, or a crop dialog asks to confirm
-    const ok = await waitFor(async () => {
-      const confirm = byText(/^(confirm|ok|done|apply|ยืนยัน|ตกลง|确定|确认)$/i);
-      if (confirm && confirm.closest('[role="dialog"], [class*="modal" i]')) { confirm.click(); await sleep(800); }
-      return [...document.querySelectorAll("img")].some(i => visible(i) && !imgsBefore.has(i.src) && i.naturalWidth > 60 && /^(blob:|https?:|data:)/.test(i.src));
-    }, 60000, 800);
-    if (!ok) log("⚠️ ไม่เห็นรูปขึ้นในหน้า — ระบบจะลองต่อ (ถ้ารูปไม่ขึ้น ลากรูปใส่เอง)", "err");
-    else log("ใส่รูปสินค้าแล้ว ✓", "ok");
+    const ok = await waitFor(() => poolItems().some(it => /^https?:/.test(it.querySelector("img")?.src || "") && !/loading/.test(it.className)), 90000, 800);
+    if (!ok) throw new Error("อัปโหลดรูปเข้า First frame ไม่สำเร็จ");
+    log("ใส่รูปสินค้าแล้ว ✓", "ok");
   }
-  function promptBox() {
-    const cands = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')].filter(el => visible(el) && !box?.contains(el));
-    return cands.sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)
-      .find(el => !/negative|ไม่ต้องการ|反向|exclude/i.test((el.getAttribute("placeholder") || "") + " " + (el.getAttribute("aria-label") || ""))) || null;
+  // cheapest settings: 480p Draft · 5 s · 9:16 (when offered; with a first frame Kling may only allow Adaptive) · 1 output
+  async function cheapSettings() {
+    const sec = document.querySelector(".video-setting-section");
+    if (!sec) return log("⚠️ หาแถบตั้งค่าวิดีโอไม่เจอ — ใช้ค่าที่ตั้งไว้", "err");
+    press(sec);
+    const pop = await waitFor(() => [...document.querySelectorAll(".video-setting-section__popover")].find(visible), 4000);
+    if (!pop) return log("⚠️ เปิดตั้งค่าวิดีโอไม่ได้ — ใช้ค่าที่ตั้งไว้: " + txt(sec), "err");
+    const tab = (re) => [...pop.querySelectorAll(".video-setting-section__tab")].find(x => visible(x) && re.test(txt(x)));
+    for (const re of [/^480p/i, /^9:16$/, /^1$/]) { const x = tab(re); if (x && !/active/.test(x.className)) { press(x); await sleep(500); } }
+    const inp = pop.querySelector(".omni-setting-slide__number-input input, input[role=spinbutton]");
+    if (inp && inp.value !== "5") {
+      inp.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(inp, "5");
+      inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); inp.blur();
+    }
+    await sleep(900);
+    press(sec); await sleep(400);
+    if (visible(pop)) { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); press(editor() || document.body); }
+    log("ตั้งค่า: " + txt(document.querySelector(".video-setting-section")));
   }
   async function typePrompt(prompt) {
-    const tb = await waitFor(promptBox, 15000);
+    const tb = await waitFor(editor, 15000);
     if (!tb) throw new Error("หาช่องพิมพ์คำสั่งไม่เจอ");
-    const max = +(tb.getAttribute("maxlength") || 2500);
-    const text = prompt.slice(0, max);
+    const text = prompt.slice(0, 2500);
     tb.focus();
-    if (tb.tagName === "TEXTAREA") {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(tb, text);
-      tb.dispatchEvent(new Event("input", { bubbles: true })); tb.dispatchEvent(new Event("change", { bubbles: true }));
-    } else {
-      document.execCommand("selectAll", false, null);
-      document.execCommand("insertText", false, text);
-    }
+    document.execCommand("selectAll", false, null);
+    document.execCommand("insertText", false, text);
     await sleep(500);
-    const ok = (tb.value ?? txt(tb)).includes(text.slice(0, 30));
+    const ok = txt(tb).includes(text.slice(0, 30));
     log(ok ? "ใส่คำสั่งแล้ว ✓" : "⚠️ ใส่คำสั่งไม่สำเร็จ — วางเอง (คัดลอกไว้ให้แล้ว)", ok ? "ok" : "err");
     if (!ok) navigator.clipboard?.writeText(text).catch(() => {});
     return ok;
   }
-  // free plan: Standard mode, 5 s (cheapest) when those choices are on the page; leave everything else as it is
-  async function cheapSettings() {
-    for (const re of [/^(standard|std|มาตรฐาน|标准)( mode)?$/i, /^5\s*(s|sec|วิ|วินาที|秒)$/i]) {
-      const b = byText(re);
-      if (b && !/active|selected|checked/i.test(String(b.className)) && b.getAttribute("aria-checked") !== "true") { b.click(); await sleep(400); }
-    }
-  }
-  const generateBtn = () => [...document.querySelectorAll('button, [role="button"]')].filter(visible)
-    .find(b => /^(generate|create|สร้าง|生成)\b/i.test(txt(b)) && txt(b).length < 40 && !box?.contains(b));
   async function generate() {
-    const go = await waitFor(() => { const b = generateBtn(); return b && !isOff(b) ? b : null; }, 30000);
+    const go = await waitFor(() => { const b = genBtn(); return b && !isOff(b) ? b : null; }, 30000);
+    const c = cost(), have = credits();
+    if (c != null || have != null) log(`ใช้ ${c ?? "?"} เครดิต · มีอยู่ ${have ?? "?"} เครดิต`);
+    if (c != null && have != null && have < c) throw new Error(`[credits] เครดิต Kling วันนี้ไม่พอ (มี ${have} ต้องใช้ ${c})`);
     if (!go) {
       if (CREDIT_RE.test(txt(document.body))) throw new Error("[credits] เครดิต Kling วันนี้หมดแล้ว");
       log('⚠️ ปุ่ม "Generate" ยังกดไม่ได้ — ตรวจแล้วกดเอง (ระบบรอรับวิดีโอให้)', "err");
       return false;
     }
-    log("ปุ่ม: " + txt(go));
-    go.click();
-    await sleep(2500);
+    press(go);
+    await sleep(3000);
     if (CREDIT_RE.test(txt(document.body))) throw new Error("[credits] เครดิต Kling วันนี้หมดแล้ว");
     log("🚀 เริ่มเจนวิดีโอแล้ว (แบบฟรีอาจต้องรอคิวนาน)", "ok");
     return true;
   }
 
-  // ---------- the finished video ----------
+  // ---------- the finished video: a NEW result card that holds a playable video ----------
   const vidSrc = (v) => v.currentSrc || v.src || v.querySelector("source")?.src || "";
-  const allSrcs = () => new Set([...document.querySelectorAll("video")].map(vidSrc).filter(Boolean));
-  async function waitVideo(before, beforeText) {
+  async function waitVideo(beforeIds) {
     log("⏳ รอ Kling เจนวิดีโอ (คิวฟรีอาจ 5–30 นาที — เปิดแท็บนี้ทิ้งไว้ได้)…");
     const end = Date.now() + 45 * 60e3;
-    const cnt = (t, re) => (t.match(new RegExp(re.source, "gi")) || []).length;
+    let seen = false;
     while (Date.now() < end) {
       await sleep(4000);
-      const now = txt(document.body);
-      if (cnt(now, CREDIT_RE) > cnt(beforeText, CREDIT_RE)) throw new Error("[credits] เครดิต Kling วันนี้หมดแล้ว");
-      if (cnt(now, FAIL_RE) > cnt(beforeText, FAIL_RE)) throw new Error(`Kling แจ้งว่า "${now.match(FAIL_RE)[0]}" — ลองเปลี่ยนคำสั่ง/รูป`);
-      const v = [...document.querySelectorAll("video")].find(x => { const s = vidSrc(x); return s && !before.has(s) && !/\/(banner|guide|demo|example|static)\//i.test(s); });
-      if (v) { await sleep(2500); return vidSrc(v); }
+      const fresh = [...document.querySelectorAll("article.item__content")].filter(a => !beforeIds.has(a.dataset.creationResourceFlyInSource));
+      if (fresh.length && !seen) { seen = true; log("งานเข้าแล้ว — รอผลลัพธ์…"); }
+      for (const a of fresh) {
+        if (FAIL_RE.test(txt(a))) throw new Error(`Kling แจ้งว่า "${txt(a).match(FAIL_RE)[0]}" — ลองเปลี่ยนคำสั่ง/รูป`);
+        const v = [...a.querySelectorAll("video")].find(x => /^https?:/.test(vidSrc(x)));
+        if (v) { await sleep(1500); return vidSrc(v); }
+      }
     }
     throw new Error("รอวิดีโอจาก Kling เกิน 45 นาที — ถ้าเจนเสร็จทีหลัง เปิดวิดีโอแล้วกด 📥 ส่งวิดีโอนี้เข้า AutoPost");
   }
@@ -163,21 +176,26 @@
 
   async function run(job) {
     log(`งาน: ${(job.title || "สินค้า").slice(0, 50)} · รูป ${job.images.length} รูป`);
+    let fronted = false;
     try {
+      // a hidden/covered tab gets its timers slowed to ~1/min by Chrome (checked live: each step took minutes) → show it while setting up
+      if (document.hidden) { fronted = true; await chrome.runtime.sendMessage({ cmd: "fbFront" }).catch(() => {}); }
       await pageReady();
+      await videoMode();
       if (job.images.length) await uploadImage(job.images[0]);
       else log("ไม่ใส่รูป — สร้างจากคำสั่งอย่างเดียว");
       await cheapSettings();
       if (!(await typePrompt(job.prompt))) throw new Error("ใส่คำสั่งไม่สำเร็จ");
-      const before = allSrcs(), beforeText = txt(document.body);
+      const before = cardIds();
       if (job.autoGenerate) await generate();
       else log("พร้อมแล้ว — ตรวจรูป + คำสั่ง แล้วกด Generate เอง ระบบรอรับวิดีโอให้", "ok");
-      await sendVideo(job, await waitVideo(before, beforeText));
+      if (fronted && job.autoGenerate) chrome.runtime.sendMessage({ cmd: "fbBack" }).catch(() => {});
+      await sendVideo(job, await waitVideo(before));
     } catch (e) {
-      log("❌ " + e.message.replace("[credits] ", "") + " (เก็บข้อมูลหน้าไว้ที่ Downloads/AutoPostClips/flow-debug แล้ว)", "err");
+      log("❌ " + e.message.replace(/^\[\w+\] /, "") + " (เก็บข้อมูลหน้าไว้ที่ Downloads/AutoPostClips/flow-debug แล้ว)", "err");
       saveSnap("kling-error");
       chrome.runtime.sendMessage({ cmd: "flowVideo", jobId: job.id, error: e.message }).catch(() => {});
-    } finally { document.documentElement.dataset.apBlockFile = "0"; }
+    }
   }
 
   // 🐞 snapshot of the visible controls (no passwords/cookies) → Downloads/AutoPostClips/flow-debug
