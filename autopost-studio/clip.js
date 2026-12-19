@@ -469,7 +469,7 @@ async function flowMake(prompt, closeAfter) {
   let svc = svcPref === "kling" || (svcPref === "auto" && flowOutDay === today) ? "kling" : "flow";
   const NAME = { flow: "Google Flow", kling: "Kling AI" };
   const go = async (images, text) => {
-    const r = await send({ cmd: "flowSend", svc, pid: P.id, title: P.title, who, prompt: text, images, noImages: !images.length, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
+    const r = await send({ cmd: "flowSend", svc, pid: P.id, title: P.title, who, prompt: text, images, noImages: !images.length, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, kq: $("klingQ").value, closeAfter });
     if (!r?.ok) return { error: r?.error || "ส่งงานไป " + NAME[svc] + " ไม่ได้" };
     const mins = svc === "kling" ? 50 : 16;   // Kling's free queue is slow
     return new Promise((resolve) => {
@@ -1362,7 +1362,7 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "fontSel", "stickerSel", "boxSel", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto", "flowSvc"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "fontSel", "stickerSel", "boxSel", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto", "flowSvc", "klingQ"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");

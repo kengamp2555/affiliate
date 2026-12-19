@@ -486,7 +486,7 @@ async function flowSend(msg, sender) {
   }
   if (!images.length && !msg.noImages) return { error: "โหลดรูปสินค้าไม่ได้ — กด 📥 ดึงรูปจากหน้าสินค้าก่อน" };
   const job = { id, at: Date.now(), pid: msg.pid, who: msg.who || "", title: msg.title || "", prompt: msg.prompt, images, mode: msg.mode || "ingredients",
-    model: msg.model || "veo-lite", autoGenerate: msg.autoGenerate !== false };
+    model: msg.model || "veo-lite", autoGenerate: msg.autoGenerate !== false, kq: msg.kq || "480-3" };
   // svc "kling": Kling AI image-to-video (kling-auto.js) — used when Flow is out of credits; first frame = 1 photo
   const kling = msg.svc === "kling";
   if (kling) job.images = job.images.slice(0, 1);

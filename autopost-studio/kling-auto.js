@@ -94,18 +94,19 @@
     if (!ok) throw new Error("อัปโหลดรูปเข้า First frame ไม่สำเร็จ");
     log("ใส่รูปสินค้าแล้ว ✓", "ok");
   }
-  // cheapest settings: 480p Draft · 5 s · 9:16 (when offered; with a first frame Kling may only allow Adaptive) · 1 output
-  async function cheapSettings() {
+  // settings from the clip page #klingQ (job.kq "480-3" default = 12 credits, "480-5" = 20, "1080-3" = 45; Kling has no 720p — the clip is recorded at 720×1280 anyway and loops the video) · 9:16 (with a first frame Kling shows Adaptive) · 1 output
+  async function cheapSettings(kq = "480-3") {
+    const [res, dur] = String(kq).split("-");
     const sec = document.querySelector(".video-setting-section");
     if (!sec) return log("⚠️ หาแถบตั้งค่าวิดีโอไม่เจอ — ใช้ค่าที่ตั้งไว้", "err");
     press(sec);
     const pop = await waitFor(() => [...document.querySelectorAll(".video-setting-section__popover")].find(visible), 4000);
     if (!pop) return log("⚠️ เปิดตั้งค่าวิดีโอไม่ได้ — ใช้ค่าที่ตั้งไว้: " + txt(sec), "err");
     const tab = (re) => [...pop.querySelectorAll(".video-setting-section__tab")].find(x => visible(x) && re.test(txt(x)));
-    for (const re of [/^480p/i, /^9:16$/, /^1$/]) { const x = tab(re); if (x && !/active/.test(x.className)) { press(x); await sleep(500); } }
+    for (const re of [res === "1080" ? /^1080p/i : /^480p/i, /^9:16$/, /^1$/]) { const x = tab(re); if (x && !/active/.test(x.className)) { press(x); await sleep(500); } }
     const inp = pop.querySelector(".omni-setting-slide__number-input input, input[role=spinbutton]");
-    if (inp && inp.value !== "5") {
-      inp.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(inp, "5");
+    if (inp && inp.value !== (dur || "3")) {
+      inp.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(inp, dur || "3");
       inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); inp.blur();
     }
     await sleep(900);
@@ -184,7 +185,7 @@
       await videoMode();
       if (job.images.length) await uploadImage(job.images[0]);
       else log("ไม่ใส่รูป — สร้างจากคำสั่งอย่างเดียว");
-      await cheapSettings();
+      await cheapSettings(job.kq);
       if (!(await typePrompt(job.prompt))) throw new Error("ใส่คำสั่งไม่สำเร็จ");
       const before = cardIds();
       if (job.autoGenerate) await generate();
