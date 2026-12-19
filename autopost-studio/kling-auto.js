@@ -99,10 +99,17 @@
     const [res, dur] = String(kq).split("-");
     const sec = document.querySelector(".video-setting-section");
     if (!sec) return log("⚠️ หาแถบตั้งค่าวิดีโอไม่เจอ — ใช้ค่าที่ตั้งไว้", "err");
+    const want = (res === "1080" ? "1080p" : "480p") + " · " + (dur || "3") + "s";
+    const isSet = (t) => new RegExp("^" + (res === "1080" ? "1080p" : "480p") + "[^·]*· " + (dur || "3") + "s ").test(t);   // "480p Draft · 3s · Adaptive · 1"
+    if (isSet(txt(sec)) && / 1$/.test(txt(sec))) return log("ตั้งค่า: " + txt(sec));
+    // the popover only shows in a visible tab (owner's run: tab covered → "เปิดตั้งค่าวิดีโอไม่ได้"), but its tabs/input
+    // react to events even while hidden (checked live) → use it once it exists in the DOM, shown or not
+    const popEl = () => document.querySelector(".video-setting-section__popover");
     press(sec);
-    const pop = await waitFor(() => [...document.querySelectorAll(".video-setting-section__popover")].find(visible), 4000);
+    let pop = await waitFor(() => [...document.querySelectorAll(".video-setting-section__popover")].find(visible), 3000);
+    if (!pop) { if (!popEl()) { press(sec); await waitFor(popEl, 3000); } pop = popEl(); }
     if (!pop) return log("⚠️ เปิดตั้งค่าวิดีโอไม่ได้ — ใช้ค่าที่ตั้งไว้: " + txt(sec), "err");
-    const tab = (re) => [...pop.querySelectorAll(".video-setting-section__tab")].find(x => visible(x) && re.test(txt(x)));
+    const tab = (re) => [...pop.querySelectorAll(".video-setting-section__tab")].find(x => re.test(txt(x)));
     for (const re of [res === "1080" ? /^1080p/i : /^480p/i, /^9:16$/, /^1$/]) { const x = tab(re); if (x && !/active/.test(x.className)) { press(x); await sleep(500); } }
     const inp = pop.querySelector(".omni-setting-slide__number-input input, input[role=spinbutton]");
     if (inp && inp.value !== (dur || "3")) {
@@ -110,8 +117,9 @@
       inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); inp.blur();
     }
     await sleep(900);
-    press(sec); await sleep(400);
+    if (visible(pop)) { press(sec); await sleep(400); }
     if (visible(pop)) { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); press(editor() || document.body); }
+    if (!isSet(txt(document.querySelector(".video-setting-section")))) log("⚠️ ตั้งค่าไม่ตรงที่เลือก (" + want + ")", "err");
     log("ตั้งค่า: " + txt(document.querySelector(".video-setting-section")));
   }
   async function typePrompt(prompt) {
@@ -146,21 +154,37 @@
 
   // ---------- the finished video: a NEW result card that holds a playable video ----------
   const vidSrc = (v) => v.currentSrc || v.src || v.querySelector("source")?.src || "";
-  async function waitVideo(beforeIds) {
-    log("⏳ รอ Kling เจนวิดีโอ (คิวฟรีอาจ 5–30 นาที — เปิดแท็บนี้ทิ้งไว้ได้)…");
-    const end = Date.now() + 45 * 60e3;
-    let seen = false;
+  // A card that finishes while the tab is open (or hidden) shows only its poster + a play icon (.item-resources__video-icon);
+  // its <video> appears after a page load (owner's first real run sat at "รอผลลัพธ์" with the video done) → hover it, and if
+  // still nothing, remember the job + card in storage.local apKlingWait and reload; the reloaded page picks the video up.
+  const BUSY_RE = /queue|estimated|generating|processing|\d+\s*%|คิว|กำลัง/i;
+  const hover = (el) => { const b = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 };
+    for (const tp of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"]) el.dispatchEvent(new (tp.startsWith("pointer") ? PointerEvent : MouseEvent)(tp, o)); };
+  async function waitVideo(beforeIds, job, cardId = "", reloads = 0, minutes = 45) {
+    if (!cardId) log("⏳ รอ Kling เจนวิดีโอ (คิวฟรีอาจ 5–30 นาที — เปิดแท็บนี้ทิ้งไว้ได้)…");
+    const end = Date.now() + minutes * 60e3;
+    let seen = false, doneNoVid = 0;
     while (Date.now() < end) {
       await sleep(4000);
-      const fresh = [...document.querySelectorAll("article.item__content")].filter(a => !beforeIds.has(a.dataset.creationResourceFlyInSource));
-      if (fresh.length && !seen) { seen = true; log("งานเข้าแล้ว — รอผลลัพธ์…"); }
+      const fresh = [...document.querySelectorAll("article.item__content")].filter(a => cardId ? a.dataset.creationResourceFlyInSource === cardId : !beforeIds.has(a.dataset.creationResourceFlyInSource));
+      if (fresh.length && !seen && !cardId) { seen = true; log("งานเข้าแล้ว — รอผลลัพธ์…"); }
       for (const a of fresh) {
-        if (FAIL_RE.test(txt(a))) throw new Error(`Kling แจ้งว่า "${txt(a).match(FAIL_RE)[0]}" — ลองเปลี่ยนคำสั่ง/รูป`);
+        const shown = txt(a.querySelector(".item__display") || a);   // the media area only — the card also shows our prompt text
+        if (FAIL_RE.test(shown)) throw new Error(`Kling แจ้งว่า "${shown.match(FAIL_RE)[0]}" — ลองเปลี่ยนคำสั่ง/รูป`);
         const v = [...a.querySelectorAll("video")].find(x => /^https?:/.test(vidSrc(x)));
         if (v) { await sleep(1500); return vidSrc(v); }
+        if (a.querySelector(".item-resources__video-icon") && !BUSY_RE.test(shown)) {
+          hover(a.querySelector(".item-resources") || a);
+          if (++doneNoVid >= 3 && reloads < 2) {   // ≤2 reloads per job (in case the card is still busy in a way BUSY_RE misses)
+            log("เจนเสร็จแล้ว — โหลดหน้าใหม่เพื่อดึงวิดีโอ…");
+            await chrome.storage.local.set({ apKlingWait: { job: { id: job.id, title: job.title || "" }, card: a.dataset.creationResourceFlyInSource, n: reloads + 1, at: Date.now() } });
+            location.reload();
+            return new Promise(() => {});
+          }
+        }
       }
     }
-    throw new Error("รอวิดีโอจาก Kling เกิน 45 นาที — ถ้าเจนเสร็จทีหลัง เปิดวิดีโอแล้วกด 📥 ส่งวิดีโอนี้เข้า AutoPost");
+    throw new Error(`รอวิดีโอจาก Kling เกิน ${minutes} นาที — ถ้าเจนเสร็จทีหลัง เปิดวิดีโอแล้วกด 📥 ส่งวิดีโอนี้เข้า AutoPost`);
   }
   async function sendVideo(job, src) {
     log("📥 ได้วิดีโอแล้ว กำลังส่งเข้า AutoPost Studio…");
@@ -185,13 +209,14 @@
       await videoMode();
       if (job.images.length) await uploadImage(job.images[0]);
       else log("ไม่ใส่รูป — สร้างจากคำสั่งอย่างเดียว");
+      if (document.hidden) { fronted = true; await chrome.runtime.sendMessage({ cmd: "fbFront" }).catch(() => {}); await sleep(800); }
       await cheapSettings(job.kq);
       if (!(await typePrompt(job.prompt))) throw new Error("ใส่คำสั่งไม่สำเร็จ");
       const before = cardIds();
       if (job.autoGenerate) await generate();
       else log("พร้อมแล้ว — ตรวจรูป + คำสั่ง แล้วกด Generate เอง ระบบรอรับวิดีโอให้", "ok");
       if (fronted && job.autoGenerate) chrome.runtime.sendMessage({ cmd: "fbBack" }).catch(() => {});
-      await sendVideo(job, await waitVideo(before));
+      await sendVideo(job, await waitVideo(before, job));
     } catch (e) {
       log("❌ " + e.message.replace(/^\[\w+\] /, "") + " (เก็บข้อมูลหน้าไว้ที่ Downloads/AutoPostClips/flow-debug แล้ว)", "err");
       saveSnap("kling-error");
@@ -250,7 +275,21 @@
   setInterval(addButtons, 2000);
 
   (async () => {
-    const { apKlingJob } = await chrome.storage.local.get("apKlingJob");
+    const { apKlingJob, apKlingWait } = await chrome.storage.local.get(["apKlingJob", "apKlingWait"]);
+    if (apKlingWait) {                 // reloaded by waitVideo → pick up the finished card's video
+      await chrome.storage.local.remove("apKlingWait");
+      if (Date.now() - apKlingWait.at < 10 * 60e3) {
+        await waitFor(() => document.body, 10000);
+        const job = apKlingWait.job;
+        log(`งาน: ${(job.title || "สินค้า").slice(0, 50)} · ดึงวิดีโอที่เจนเสร็จ…`);
+        try { await sendVideo(job, await waitVideo(new Set(), job, apKlingWait.card, apKlingWait.n || 1)); }
+        catch (e) {
+          log("❌ " + e.message, "err");
+          chrome.runtime.sendMessage({ cmd: "flowVideo", jobId: job.id, error: e.message }).catch(() => {});
+        }
+        return;
+      }
+    }
     if (!apKlingJob || Date.now() - apKlingJob.at > 5 * 60e3) return;
     await chrome.storage.local.remove("apKlingJob");   // claim it so other tabs don't repeat it
     await waitFor(() => document.body, 10000);
