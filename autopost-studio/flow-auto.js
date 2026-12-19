@@ -295,6 +295,7 @@
         const hit = now.match(FAIL_RE)[0];
         // "This result was blocked because it may include a prominent person" = real people (e.g. child models) in the photos
         if (/blocked|prominent/i.test(hit)) throw new Error("[person] Flow บล็อกเพราะรูปอ้างอิงมีหน้าคนจริง (เช่น เด็ก/นายแบบ) — ไม่เสียเครดิต");
+        if (/credit|เครดิต/i.test(hit)) throw new Error("[credits] เครดิต Flow วันนี้หมดแล้ว");
         throw new Error(`Flow แจ้งว่า "${hit}" — ลองเปลี่ยนคำสั่ง/รูป หรือรอเครดิตพรุ่งนี้`);
       }
       const v = [...document.querySelectorAll("video")].find(x => { const s = vidSrc(x); return s && !before.has(s); });
@@ -304,7 +305,10 @@
   }
   async function generate() {
     const go = await waitFor(() => { const b = document.querySelector('[aria-label="Start generation"]'); return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null; }, 30000);
-    if (!go) { log('⚠️ ปุ่ม "Start generation" ยังกดไม่ได้ — ตรวจแล้วกดเอง (ระบบรอรับวิดีโอให้)', "err"); return false; }
+    if (!go) {
+      if (/not enough credits|out of credits|insufficient credits|no credits|เครดิตไม่พอ|เครดิตหมด/i.test(txt(document.body))) throw new Error("[credits] เครดิต Flow วันนี้หมดแล้ว");
+      log('⚠️ ปุ่ม "Start generation" ยังกดไม่ได้ — ตรวจแล้วกดเอง (ระบบรอรับวิดีโอให้)', "err"); return false;
+    }
     go.click();
     log("🚀 เริ่มเจนวิดีโอแล้ว", "ok");
     return true;
@@ -330,7 +334,7 @@
       else log('พร้อมแล้ว — ตรวจรูป + prompt แล้วกด → (Start generation) เอง ระบบรอรับวิดีโอให้', "ok");
       await sendVideo(job, await waitVideo(job, before, beforeText));
     } catch (e) {
-      log("❌ " + e.message + " (เก็บข้อมูลหน้าไว้ที่ Downloads/AutoPostClips/flow-debug แล้ว)", "err");
+      log("❌ " + e.message.replace(/^\[\w+\] /, "") + (/\[credits\]/.test(e.message) ? " → ระบบจะไปทำต่อที่ Kling ให้" : "") + " (เก็บข้อมูลหน้าไว้ที่ Downloads/AutoPostClips/flow-debug แล้ว)", "err");
       saveSnap("error");
       chrome.runtime.sendMessage({ cmd: "flowVideo", jobId: job.id, error: e.message }).catch(() => {});
     } finally { document.documentElement.dataset.apBlockFile = "0"; }

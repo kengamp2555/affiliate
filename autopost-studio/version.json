@@ -1,5 +1,5 @@
 {
-  "version": "0.18.1",
+  "version": "0.19.0",
   "zip": "https://raw.githubusercontent.com/kengamp2555/affiliate/main/autopost-studio/autopost-studio.zip",
-  "notes": "🧑 Google Flow: แก้ \"ส่งวิดีโอไม่สำเร็จ: Failed to fetch\" — เจนเสร็จแล้วระบบส่งคลิปเข้า AutoPost เอง ถ้าดึงตรงไม่ได้จะให้ Chrome ดาวน์โหลดไฟล์ไว้ที่ Downloads/AutoPostClips/flow แล้วตัวช่วยบน Mac อ่านไฟล์ส่งเข้าหน้าทำคลิปให้อัตโนมัติ"
+  "notes": "🧑 คลิปคน: เครดิต Google Flow หมด → ไปทำต่อที่ Kling AI ให้เอง (เครดิตฟรีรายวัน) · เลือกได้ในหน้าทำคลิป \"ทำที่\": Flow → Kling / Flow อย่างเดียว / Kling อย่างเดียว · ครั้งแรกต้องล็อกอิน Kling (app.klingai.com) ในแท็บ Chrome ก่อน · คิวฟรีของ Kling อาจรอ 5-30 นาที"
 }

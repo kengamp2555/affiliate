@@ -463,23 +463,37 @@ async function flowMake(prompt, closeAfter) {
   } else if (pr.brief && !prompt.includes("The product is ONLY")) prompt += " " + briefLines(pr.brief);
   const photos = media.filter(m => m.kind === "img" && m.on && /^(https?:|data:image\/)/.test(m.src)).map(m => m.src);
   const imgs = (pr.refs?.length ? pr.refs : photos.length ? photos : (P.images || [])).slice(0, $("flowMode").value === "frames" ? 1 : 3);
+  // where: Flow (free 50 credits/day) → Kling AI when Flow says the credits are gone (remembered for the day)
+  const svcPref = $("flowSvc").value, today = new Date().toDateString();
+  const { flowOutDay } = await chrome.storage.local.get("flowOutDay");
+  let svc = svcPref === "kling" || (svcPref === "auto" && flowOutDay === today) ? "kling" : "flow";
+  const NAME = { flow: "Google Flow", kling: "Kling AI" };
   const go = async (images, text) => {
-    const r = await send({ cmd: "flowSend", pid: P.id, title: P.title, who, prompt: text, images, noImages: !images.length, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
-    if (!r?.ok) return { error: r?.error || "ส่งงานไป Flow ไม่ได้" };
+    const r = await send({ cmd: "flowSend", svc, pid: P.id, title: P.title, who, prompt: text, images, noImages: !images.length, mode: $("flowMode").value, model: $("flowModel").value, autoGenerate: $("flowGo").checked, closeAfter });
+    if (!r?.ok) return { error: r?.error || "ส่งงานไป " + NAME[svc] + " ไม่ได้" };
+    const mins = svc === "kling" ? 50 : 16;   // Kling's free queue is slow
     return new Promise((resolve) => {
-      const t = setTimeout(() => { flowWaiters.delete(r.jobId); resolve({ error: "รอคลิปจาก Flow เกิน 15 นาที" }); }, 16 * 60e3);
+      const t = setTimeout(() => { flowWaiters.delete(r.jobId); resolve({ error: `รอคลิปจาก ${NAME[svc]} เกิน ${mins - 1} นาที` }); }, mins * 60e3);
       flowWaiters.set(r.jobId, (m) => { clearTimeout(t); resolve(m); });
     });
   };
-  msg("🚀 กำลังส่งงานไป Google Flow… ดูความคืบหน้าในกล่องมุมล่างซ้ายของแท็บ Flow");
+  msg(`🚀 กำลังส่งงานไป ${NAME[svc]}… ดูความคืบหน้าในกล่องมุมล่างซ้ายของแท็บนั้น`);
   let res = await go(imgs, prompt);
+  if (/\[credits\]/.test(res.error || "") && svc === "flow") {
+    await chrome.storage.local.set({ flowOutDay: today });
+    if (svcPref === "auto") {
+      msg("🔁 เครดิต Google Flow วันนี้หมดแล้ว — ไปทำต่อที่ Kling AI ให้…");
+      svc = "kling";
+      res = await go(imgs, prompt);
+    }
+  }
   // "blocked because it may include a prominent person" (real faces left in the photos) → once more from words only
   if (/\[person\]/.test(res.error || "")) {
     msg("🧑 Flow ไม่รับรูปที่มีหน้าคน — ลองใหม่แบบไม่ใส่รูป (ใช้คำบรรยายสินค้าแทน)…");
     res = await go([], prompt.replace(/The product must look exactly like the reference image[^.]*\./, "Show the product exactly as described.") +
       " Do not show any person's face; show the item on its own or held by hands only.");
-    if (res.error) res.error = res.error.replace("[person] ", "");
   }
+  if (res.error) res.error = res.error.replace(/^\[\w+\] /, "");
   return res;
 }
 async function flowRunUI(prompt) {
@@ -1308,7 +1322,7 @@ $("auto").addEventListener("click", async () => {
       if (g.error) notes.push(P.title.slice(0, 30) + ": ดึงรูปเพิ่มไม่ได้ (" + g.error + ")");
     }
     if ($("flowInAuto").checked && !flowVids.length && !stopAll) {
-      msg(tag + "🧑 กำลังทำคลิปคนใน Google Flow (1–3 นาที)…");
+      msg(tag + "🧑 กำลังทำคลิปคน (Google Flow 1–3 นาที · Kling อาจนานกว่า)…");
       const f = await flowMake("", true);
       if (f.error) notes.push(P.title.slice(0, 30) + ": ไม่ได้คลิปคน (" + f.error + ") — ใช้รูปอย่างเดียว");
       else await loadFlowVids(P.id);
@@ -1348,7 +1362,7 @@ $("prod").addEventListener("change", () => selectProduct($("prod").value));
 (async function init() {
   // remember the last choices (tone, length, voice, style, theme, resolution, labels)
   await renderMusic().catch(() => {});
-  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "fontSel", "stickerSel", "boxSel", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto"]);
+  await rememberUI("clip", ["tone", "secs", "voiceOn", "voice", "vstyle", "theme", "fontSel", "stickerSel", "boxSel", "res", "showPrice", "showSold", "musicSel", "promoOn", "promoText", "ttsProv", "flowWho", "flowPlace", "flowMode", "flowModel", "flowGo", "flowInAuto", "flowSvc"]);
   await loadProducts();
   fillSelect();
   const { currentId } = await chrome.storage.local.get("currentId");

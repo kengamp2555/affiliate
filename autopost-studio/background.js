@@ -487,8 +487,11 @@ async function flowSend(msg, sender) {
   if (!images.length && !msg.noImages) return { error: "โหลดรูปสินค้าไม่ได้ — กด 📥 ดึงรูปจากหน้าสินค้าก่อน" };
   const job = { id, at: Date.now(), pid: msg.pid, who: msg.who || "", title: msg.title || "", prompt: msg.prompt, images, mode: msg.mode || "ingredients",
     model: msg.model || "veo-lite", autoGenerate: msg.autoGenerate !== false };
-  const tab = await chrome.tabs.create({ url: "https://flow.google.com/", active: true });
-  await chrome.storage.local.set({ apFlowJob: job, apFlowLast: { id, pid: msg.pid, who: msg.who || "", title: msg.title || "", at: Date.now() } });
+  // svc "kling": Kling AI image-to-video (kling-auto.js) — used when Flow is out of credits; first frame = 1 photo
+  const kling = msg.svc === "kling";
+  if (kling) job.images = job.images.slice(0, 1);
+  const tab = await chrome.tabs.create({ url: kling ? "https://app.klingai.com/global/image-to-video/frame-mode/new" : "https://flow.google.com/", active: true });
+  await chrome.storage.local.set({ [kling ? "apKlingJob" : "apFlowJob"]: job, apFlowLast: { id, svc: kling ? "kling" : "flow", pid: msg.pid, who: msg.who || "", title: msg.title || "", at: Date.now() } });
   const { flowJobs = {} } = await chrome.storage.session.get("flowJobs");
   flowJobs[id] = { pid: msg.pid, who: msg.who || "", title: msg.title || "", tabId: tab.id, clipTab: sender.tab?.id, closeAfter: !!msg.closeAfter };
   await chrome.storage.session.set({ flowJobs });
@@ -543,7 +546,8 @@ async function flowVideo(msg, sender) {
   const tell = (extra) => chrome.runtime.sendMessage({ cmd: "flowReady", jobId: msg.jobId, pid: j.pid, ...extra }).catch(() => {});
   if (msg.error) {
     tell({ error: msg.error });
-    chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "🧑 Flow: ทำคลิปคนไม่สำเร็จ", message: `${j.title.slice(0, 40)}\n${msg.error}` });
+    if (!/\[credits\]/.test(msg.error))   // out of credits → the clip page moves on to Kling by itself
+      chrome.notifications.create({ type: "basic", iconUrl: "icon128.png", title: "🧑 ทำคลิปคนไม่สำเร็จ", message: `${j.title.slice(0, 40)}\n${msg.error}` });
     return { ok: true };
   }
   try {
